@@ -1,3 +1,4 @@
+import { Camera, Check } from 'lucide-react';
 import { Fragment } from 'react';
 import { FormAccion } from '@/components/FormAccion';
 import { Badge, Encabezado, Pestanas, Vacio } from '@/components/ui';
@@ -48,7 +49,7 @@ export default async function Checklists({ searchParams }: { searchParams: Promi
                   <div className="mt-3 space-y-2">
                     {areas.map((a) => (
                       <div key={a}><div className="text-xs font-semibold uppercase text-zinc-500">{a}</div>
-                        <ul className="ml-4 list-disc text-sm">{tareas.filter((t) => t.area === a).map((t, i) => <li key={i}>{t.descripcion} {t.requiere_foto && '📷'}</li>)}</ul></div>
+                        <ul className="ml-4 list-disc text-sm">{tareas.filter((t) => t.area === a).map((t, i) => <li key={i}>{t.descripcion} {t.requiere_foto && <Camera className="ml-1 inline size-3.5 text-zinc-400" aria-label="requiere foto" />}</li>)}</ul></div>
                     ))}
                     <div className="flex gap-2 pt-2">
                       <FormAccion accion={alternarPlantilla} boton={p.activo ? 'Desactivar' : 'Activar'} botonClase="btn-secundario btn-chico" className=""><input type="hidden" name="id" value={p.id} /><input type="hidden" name="activo" value={p.activo ? '0' : '1'} /></FormAccion>
@@ -82,12 +83,12 @@ export default async function Checklists({ searchParams }: { searchParams: Promi
             <Fragment key={e.id}>
               <tr><td><a className="text-marca-600" href={`/panel/checklists?vista=historial&ejecucion=${e.id}`}>{fechaHora(e.completada_en, tz)}</a></td>
                 {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                <td>{(e.checklist_plantillas as any)?.nombre}</td><td>{(e.sitios as any)?.nombre}</td><td>{nombreEmpleado(e.empleados as any)}</td><td>{e.turno_id ? '✓' : '—'}</td></tr>
+                <td>{(e.checklist_plantillas as any)?.nombre}</td><td>{(e.sitios as any)?.nombre}</td><td>{nombreEmpleado(e.empleados as any)}</td><td>{e.turno_id ? <Check className="size-4 text-emerald-600" /> : '—'}</td></tr>
               {ej === e.id && (
                 <tr><td colSpan={5}><div className="grid gap-2 md:grid-cols-2">
                   {(detalle.data ?? []).map((r: { id: string; foto_path: string | null; observacion: string | null; checklist_tareas: { area: string; descripcion: string } }) => (
                     <div key={r.id} className="flex items-center gap-2 text-sm">
-                      {r.foto_path && fotos[r.foto_path] ? <a target="_blank" href={fotos[r.foto_path]}><img src={fotos[r.foto_path]} alt="" className="h-12 w-12 rounded object-cover" /></a> : <span className="w-12 text-center">✓</span>}
+                      {r.foto_path && fotos[r.foto_path] ? <a target="_blank" href={fotos[r.foto_path]}><img src={fotos[r.foto_path]} alt="" className="h-12 w-12 rounded object-cover" /></a> : <span className="grid w-12 place-items-center"><Check className="size-4 text-emerald-600" /></span>}
                       <span><span className="muted">{r.checklist_tareas?.area}:</span> {r.checklist_tareas?.descripcion}{r.observacion && <span className="muted"> — {r.observacion}</span>}</span>
                     </div>
                   ))}

@@ -1,0 +1,2934 @@
+-- =====================================================================
+-- Jornix · Instalación completa en un solo script
+-- ---------------------------------------------------------------------
+-- GENERADO por scripts/armar-sql-unico.mjs — no editar a mano salvo la
+-- configuración de abajo. Contiene: 0001_base.sql, 0002_personal_clientes.sql, 0003_operacion.sql, 0004_prenomina.sql, 0005_materiales.sql, 0006_calidad.sql, 0007_comercial.sql, 0008_sistema.sql, 0009_permisos.sql, 0010_fix_rls_sitios.sql,
+-- el alta de la empresa con su usuario de Dirección y los datos de demo.
+--
+-- Uso: Supabase → SQL Editor → pegar TODO el archivo → Run.
+--   1. Antes: Database → Extensions → habilitar pg_cron (opcional, para la
+--      detección automática de faltas cada 5 minutos).
+--   2. Completar la configuración de abajo (empresa, nombre, email, clave).
+--   3. Correrlo UNA vez sobre una base vacía. Es una sola transacción: si algo
+--      falla no queda nada aplicado y se puede volver a correr.
+--
+-- ⚠ Después de completar la clave, NO subas este archivo al repositorio.
+-- =====================================================================
+
+begin;
+
+-- ---------------------------------------------------------------------
+-- CONFIGURACIÓN
+-- ---------------------------------------------------------------------
+set local jornix.empresa        = 'Mi Empresa';
+set local jornix.admin_nombre   = 'Administrador';
+set local jornix.admin_email    = 'admin@miempresa.com';
+set local jornix.admin_password = 'CAMBIAR-ESTA-CLAVE';
+set local jornix.cargar_demo    = 'si';   -- 'si' carga datos de demostración; 'no' deja la empresa vacía
+
+
+-- #####################################################################
+-- 0001_base.sql
+-- #####################################################################
+-- =====================================================================
+-- Jornix · 0001 · Base: multi-empresa, roles, permisos, helpers, auditoría
+-- =====================================================================
+
+create extension if not exists pgcrypto;
+
+-- ---------------------------------------------------------------------
+-- Empresas (tenant) y zonas
+-- ---------------------------------------------------------------------
+create table public.empresas (
+  id            uuid primary key default gen_random_uuid(),
+  nombre        text not null,
+  cuit          text,
+  direccion     text,
+  telefono      text,
+  email         text,
+  logo_path     text,
+  zona_horaria  text not null default 'America/Argentina/Buenos_Aires',
+  moneda        text not null default 'ARS',
+  config        jsonb not null default '{
+    "tolerancia_min": 5,
+    "jornada_normal_min": 480,
+    "nocturna_inicio": "21:00",
+    "nocturna_fin": "06:00",
+    "ventana_sin_senal_h": 72,
+    "ventana_cobertura_min": 60,
+    "exigir_geocerca": true,
+    "exigir_selfie": true,
+    "permitir_fuera_geocerca": false,
+    "precision_max_m": 100,
+    "stock_permite_negativo": false,
+    "periodo_liquidacion": "quincenal",
+    "recargo_extra_pct": 50,
+    "recargo_nocturno_pct": 20,
+    "recargo_feriado_pct": 100,
+    "reclamos_limite_hora": 10
+  }'::jsonb,
+  activa        boolean not null default true,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now()
+);
+
+create table public.zonas (
+  id          uuid primary key default gen_random_uuid(),
+  empresa_id  uuid not null references public.empresas(id) on delete cascade,
+  nombre      text not null,
+  created_at  timestamptz not null default now(),
+  unique (empresa_id, nombre)
+);
+
+-- ---------------------------------------------------------------------
+-- Permisos (catálogo global), roles por empresa
+-- ---------------------------------------------------------------------
+create table public.permisos (
+  clave        text primary key,
+  modulo       text not null,
+  descripcion  text not null
+);
+
+create table public.roles (
+  id          uuid primary key default gen_random_uuid(),
+  empresa_id  uuid not null references public.empresas(id) on delete cascade,
+  clave       text not null,
+  nombre      text not null,
+  superficie  text not null check (superficie in ('panel','campo','portal')),
+  alcance     text not null default 'empresa' check (alcance in ('empresa','zona','propio')),
+  sistema     boolean not null default false,
+  created_at  timestamptz not null default now(),
+  unique (empresa_id, clave)
+);
+
+create table public.rol_permisos (
+  rol_id   uuid not null references public.roles(id) on delete cascade,
+  permiso  text not null references public.permisos(clave) on delete cascade,
+  primary key (rol_id, permiso)
+);
+
+-- ---------------------------------------------------------------------
+-- Perfiles (1:1 con auth.users)
+-- empleado_id / cliente_id se agregan como FK en migraciones posteriores
+-- ---------------------------------------------------------------------
+create table public.perfiles (
+  id           uuid primary key references auth.users(id) on delete cascade,
+  empresa_id   uuid not null references public.empresas(id) on delete cascade,
+  rol_id       uuid not null references public.roles(id),
+  nombre       text not null,
+  email        text,
+  telefono     text,
+  empleado_id  uuid,
+  cliente_id   uuid,
+  activo       boolean not null default true,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+create index on public.perfiles (empresa_id);
+
+create table public.perfil_zonas (
+  perfil_id  uuid not null references public.perfiles(id) on delete cascade,
+  zona_id    uuid not null references public.zonas(id) on delete cascade,
+  primary key (perfil_id, zona_id)
+);
+
+-- ---------------------------------------------------------------------
+-- Helpers de seguridad (usados por RLS y funciones)
+-- ---------------------------------------------------------------------
+create or replace function public.auth_empresa_id() returns uuid
+language sql stable security definer set search_path = public as $$
+  select empresa_id from perfiles where id = auth.uid() and activo
+$$;
+
+create or replace function public.auth_empleado_id() returns uuid
+language sql stable security definer set search_path = public as $$
+  select empleado_id from perfiles where id = auth.uid() and activo
+$$;
+
+create or replace function public.auth_cliente_id() returns uuid
+language sql stable security definer set search_path = public as $$
+  select cliente_id from perfiles where id = auth.uid() and activo
+$$;
+
+create or replace function public.auth_alcance() returns text
+language sql stable security definer set search_path = public as $$
+  select r.alcance from perfiles p join roles r on r.id = p.rol_id
+  where p.id = auth.uid() and p.activo
+$$;
+
+create or replace function public.tiene_permiso(p text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from perfiles pf join rol_permisos rp on rp.rol_id = pf.rol_id
+    where pf.id = auth.uid() and pf.activo and rp.permiso = p
+  )
+$$;
+
+create or replace function public.tiene_algun_permiso(ps text[]) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (
+    select 1 from perfiles pf join rol_permisos rp on rp.rol_id = pf.rol_id
+    where pf.id = auth.uid() and pf.activo and rp.permiso = any(ps)
+  )
+$$;
+
+create or replace function public.zona_en_alcance(z uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select case auth_alcance()
+    when 'empresa' then true
+    when 'zona' then z is not null and exists (
+      select 1 from perfil_zonas where perfil_id = auth.uid() and zona_id = z)
+    else false end
+$$;
+
+create or replace function public.exigir_permiso(p text) returns void
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not tiene_permiso(p) then
+    raise exception 'Permiso denegado: %', p using errcode = '42501';
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Utilitarios: updated_at, numeración por empresa, inmutabilidad
+-- ---------------------------------------------------------------------
+create or replace function public.set_updated_at() returns trigger
+language plpgsql as $$ begin new.updated_at := now(); return new; end $$;
+
+create trigger trg_empresas_upd before update on public.empresas
+  for each row execute function public.set_updated_at();
+create trigger trg_perfiles_upd before update on public.perfiles
+  for each row execute function public.set_updated_at();
+
+create table public.numeradores (
+  empresa_id  uuid not null references public.empresas(id) on delete cascade,
+  tipo        text not null,
+  ultimo      integer not null default 0,
+  primary key (empresa_id, tipo)
+);
+
+create or replace function public.siguiente_numero(p_empresa uuid, p_tipo text) returns integer
+language plpgsql security definer set search_path = public as $$
+declare v integer;
+begin
+  insert into numeradores (empresa_id, tipo, ultimo) values (p_empresa, p_tipo, 1)
+  on conflict (empresa_id, tipo) do update set ultimo = numeradores.ultimo + 1
+  returning ultimo into v;
+  return v;
+end $$;
+
+create or replace function public.set_numero() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.numero is null then
+    new.numero := siguiente_numero(new.empresa_id, tg_argv[0]);
+  end if;
+  return new;
+end $$;
+
+create or replace function public.bloquear_modificacion() returns trigger
+language plpgsql as $$
+begin
+  raise exception 'Registro inmutable (%): las correcciones se registran como un registro nuevo', tg_table_name
+    using errcode = '42501';
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Auditoría
+-- ---------------------------------------------------------------------
+create table public.auditoria (
+  id           bigint generated always as identity primary key,
+  empresa_id   uuid references public.empresas(id) on delete cascade,
+  modulo       text not null,
+  tabla        text not null,
+  registro_id  text,
+  accion       text not null check (accion in ('INSERT','UPDATE','DELETE')),
+  antes        jsonb,
+  despues      jsonb,
+  usuario_id   uuid,
+  created_at   timestamptz not null default now()
+);
+create index on public.auditoria (empresa_id, created_at desc);
+create index on public.auditoria (empresa_id, modulo);
+
+create or replace function public.auditar() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  v_old jsonb := case when tg_op in ('UPDATE','DELETE') then to_jsonb(old) end;
+  v_new jsonb := case when tg_op in ('INSERT','UPDATE') then to_jsonb(new) end;
+  v_emp uuid := coalesce((v_new->>'empresa_id')::uuid, (v_old->>'empresa_id')::uuid);
+begin
+  if tg_op = 'UPDATE' and v_old = v_new then return new; end if;
+  insert into auditoria (empresa_id, modulo, tabla, registro_id, accion, antes, despues, usuario_id)
+  values (v_emp, coalesce(tg_argv[0], tg_table_name), tg_table_name,
+          coalesce(v_new->>'id', v_old->>'id'), tg_op, v_old, v_new, auth.uid());
+  return coalesce(new, old);
+end $$;
+
+-- La auditoría no se edita ni se borra
+create trigger trg_auditoria_inmutable before update or delete on public.auditoria
+  for each row execute function public.bloquear_modificacion();
+
+-- ---------------------------------------------------------------------
+-- Notificaciones (avisos en tiempo real del panel)
+-- ---------------------------------------------------------------------
+create table public.notificaciones (
+  id           uuid primary key default gen_random_uuid(),
+  empresa_id   uuid not null references public.empresas(id) on delete cascade,
+  permiso      text,            -- la ve quien tenga este permiso (o null = todos los de panel)
+  perfil_id    uuid references public.perfiles(id) on delete cascade, -- o un destinatario puntual
+  tipo         text not null,   -- falta, pedido, reclamo, documento, licencia...
+  titulo       text not null,
+  cuerpo       text,
+  enlace       text,
+  leida        boolean not null default false,
+  created_at   timestamptz not null default now()
+);
+create index on public.notificaciones (empresa_id, created_at desc);
+
+create or replace function public.notificar(p_empresa uuid, p_permiso text, p_tipo text,
+  p_titulo text, p_cuerpo text default null, p_enlace text default null, p_perfil uuid default null)
+returns void language sql security definer set search_path = public as $$
+  insert into notificaciones (empresa_id, permiso, tipo, titulo, cuerpo, enlace, perfil_id)
+  values (p_empresa, p_permiso, p_tipo, p_titulo, p_cuerpo, p_enlace, p_perfil)
+$$;
+
+-- ---------------------------------------------------------------------
+-- RLS base
+-- ---------------------------------------------------------------------
+alter table public.empresas       enable row level security;
+alter table public.zonas          enable row level security;
+alter table public.permisos       enable row level security;
+alter table public.roles          enable row level security;
+alter table public.rol_permisos   enable row level security;
+alter table public.perfiles       enable row level security;
+alter table public.perfil_zonas   enable row level security;
+alter table public.numeradores    enable row level security;
+alter table public.auditoria      enable row level security;
+alter table public.notificaciones enable row level security;
+
+create policy empresas_leer on public.empresas for select to authenticated
+  using (id = auth_empresa_id());
+create policy empresas_editar on public.empresas for update to authenticated
+  using (id = auth_empresa_id() and tiene_permiso('configuracion.gestionar'))
+  with check (id = auth_empresa_id());
+
+create policy zonas_leer on public.zonas for select to authenticated
+  using (empresa_id = auth_empresa_id());
+create policy zonas_editar on public.zonas for all to authenticated
+  using (empresa_id = auth_empresa_id() and tiene_permiso('configuracion.gestionar'))
+  with check (empresa_id = auth_empresa_id() and tiene_permiso('configuracion.gestionar'));
+
+create policy permisos_leer on public.permisos for select to authenticated using (true);
+
+create policy roles_leer on public.roles for select to authenticated
+  using (empresa_id = auth_empresa_id());
+create policy roles_editar on public.roles for all to authenticated
+  using (empresa_id = auth_empresa_id() and tiene_permiso('usuarios.gestionar'))
+  with check (empresa_id = auth_empresa_id() and tiene_permiso('usuarios.gestionar'));
+
+create policy rol_permisos_leer on public.rol_permisos for select to authenticated
+  using (exists (select 1 from roles r where r.id = rol_id and r.empresa_id = auth_empresa_id()));
+create policy rol_permisos_editar on public.rol_permisos for all to authenticated
+  using (tiene_permiso('usuarios.gestionar') and exists (
+    select 1 from roles r where r.id = rol_id and r.empresa_id = auth_empresa_id()))
+  with check (tiene_permiso('usuarios.gestionar') and exists (
+    select 1 from roles r where r.id = rol_id and r.empresa_id = auth_empresa_id()));
+
+create policy perfiles_leer on public.perfiles for select to authenticated
+  using (id = auth.uid() or (empresa_id = auth_empresa_id()
+         and tiene_algun_permiso(array['usuarios.gestionar','personal.ver','reclamos.gestionar','panel.ver'])));
+create policy perfiles_editar on public.perfiles for update to authenticated
+  using (empresa_id = auth_empresa_id() and tiene_permiso('usuarios.gestionar'))
+  with check (empresa_id = auth_empresa_id());
+
+create policy perfil_zonas_leer on public.perfil_zonas for select to authenticated
+  using (perfil_id = auth.uid() or exists (
+    select 1 from perfiles p where p.id = perfil_id and p.empresa_id = auth_empresa_id()));
+create policy perfil_zonas_editar on public.perfil_zonas for all to authenticated
+  using (tiene_permiso('usuarios.gestionar') and exists (
+    select 1 from perfiles p where p.id = perfil_id and p.empresa_id = auth_empresa_id()))
+  with check (tiene_permiso('usuarios.gestionar') and exists (
+    select 1 from perfiles p where p.id = perfil_id and p.empresa_id = auth_empresa_id()));
+
+create policy auditoria_leer on public.auditoria for select to authenticated
+  using (empresa_id = auth_empresa_id() and tiene_permiso('auditoria.ver'));
+
+create policy notificaciones_leer on public.notificaciones for select to authenticated
+  using (empresa_id = auth_empresa_id() and (
+    perfil_id = auth.uid() or (perfil_id is null and (permiso is null or tiene_permiso(permiso)))));
+create policy notificaciones_marcar on public.notificaciones for update to authenticated
+  using (empresa_id = auth_empresa_id() and (perfil_id = auth.uid() or perfil_id is null))
+  with check (empresa_id = auth_empresa_id());
+
+-- ---------------------------------------------------------------------
+-- Generador de policies estándar por permiso (lo usan las migraciones siguientes)
+--   leer:     permisos que habilitan SELECT
+--   escribir: permisos que habilitan INSERT/UPDATE/DELETE (null = sólo vía funciones)
+--   col_sitio: si se indica, además filtra por zona del sitio (alcance zona)
+-- ---------------------------------------------------------------------
+create or replace function public._policies(t text, leer text[], escribir text[], col_sitio text default null)
+returns void language plpgsql as $$
+declare v_scope text := '';
+begin
+  if col_sitio is not null then
+    v_scope := format(' and (auth_alcance() = ''empresa'' or exists (select 1 from public.sitios s where s.id = %I.%I and zona_en_alcance(s.zona_id)))', t, col_sitio);
+  end if;
+  execute format('alter table public.%I enable row level security', t);
+  execute format('drop policy if exists %I on public.%I', t || '_leer', t);
+  execute format('create policy %I on public.%I for select to authenticated using (empresa_id = auth_empresa_id() and tiene_algun_permiso(%L::text[])%s)',
+                 t || '_leer', t, leer, v_scope);
+  if escribir is not null then
+    execute format('drop policy if exists %I on public.%I', t || '_escribir', t);
+    execute format('create policy %I on public.%I for all to authenticated using (empresa_id = auth_empresa_id() and tiene_algun_permiso(%L::text[])%s) with check (empresa_id = auth_empresa_id() and tiene_algun_permiso(%L::text[]))',
+                   t || '_escribir', t, escribir, v_scope, escribir);
+  end if;
+end $$;
+revoke all on function public._policies(text, text[], text[], text) from public;
+
+
+-- #####################################################################
+-- 0002_personal_clientes.sql
+-- #####################################################################
+-- =====================================================================
+-- Jornix · 0002 · Personal, clientes, sitios (geocercas), feriados
+-- =====================================================================
+
+create table public.clientes (
+  id          uuid primary key default gen_random_uuid(),
+  empresa_id  uuid not null references public.empresas(id) on delete cascade,
+  nombre      text not null,
+  cuit        text,
+  contacto    text,
+  email       text,
+  telefono    text,
+  direccion   text,
+  notas       text,
+  activo      boolean not null default true,
+  created_at  timestamptz not null default now(),
+  updated_at  timestamptz not null default now()
+);
+create index on public.clientes (empresa_id);
+
+create table public.sitios (
+  id                    uuid primary key default gen_random_uuid(),
+  empresa_id            uuid not null references public.empresas(id) on delete cascade,
+  cliente_id            uuid references public.clientes(id) on delete set null,
+  zona_id               uuid references public.zonas(id) on delete set null,
+  nombre                text not null,
+  direccion             text,
+  lat                   double precision not null,
+  lng                   double precision not null,
+  radio_m               integer not null default 100 check (radio_m between 20 and 5000),
+  poligono              jsonb,   -- [[lat,lng],...] opcional; si existe, manda sobre el radio
+  zona_horaria          text not null default 'America/Argentina/Buenos_Aires',
+  qr_token              text not null unique default encode(gen_random_bytes(12), 'hex'),
+  reclamos_limite_hora  integer not null default 10,
+  activo                boolean not null default true,
+  created_at            timestamptz not null default now(),
+  updated_at            timestamptz not null default now()
+);
+create index on public.sitios (empresa_id);
+
+create table public.empleados (
+  id                   uuid primary key default gen_random_uuid(),
+  empresa_id           uuid not null references public.empresas(id) on delete cascade,
+  legajo               text not null,
+  nombre               text not null,
+  apellido             text not null,
+  dni                  text,
+  cuil                 text,
+  puesto               text,
+  fecha_ingreso        date,
+  zona_id              uuid references public.zonas(id) on delete set null,
+  telefono             text,
+  email                text,
+  estado               text not null default 'activo' check (estado in ('activo','licencia','baja')),
+  modalidad            text not null default 'hora' check (modalidad in ('hora','jornal','mensual')),
+  valor_hora           numeric(14,2) not null default 0,
+  valor_jornal         numeric(14,2) not null default 0,
+  sueldo_mensual       numeric(14,2) not null default 0,
+  recargo_extra_pct    numeric(6,2),   -- null = usa el de la empresa
+  recargo_nocturno_pct numeric(6,2),
+  recargo_feriado_pct  numeric(6,2),
+  es_cubrefaltas       boolean not null default false,
+  created_at           timestamptz not null default now(),
+  updated_at           timestamptz not null default now(),
+  unique (empresa_id, legajo)
+);
+create index on public.empleados (empresa_id);
+
+alter table public.perfiles
+  add constraint perfiles_empleado_fk foreign key (empleado_id) references public.empleados(id) on delete set null,
+  add constraint perfiles_cliente_fk  foreign key (cliente_id)  references public.clientes(id)  on delete set null;
+
+create table public.empleado_sitios (
+  empleado_id  uuid not null references public.empleados(id) on delete cascade,
+  sitio_id     uuid not null references public.sitios(id) on delete cascade,
+  empresa_id   uuid not null references public.empresas(id) on delete cascade,
+  primary key (empleado_id, sitio_id)
+);
+
+create table public.empleado_documentos (
+  id           uuid primary key default gen_random_uuid(),
+  empresa_id   uuid not null references public.empresas(id) on delete cascade,
+  empleado_id  uuid not null references public.empleados(id) on delete cascade,
+  tipo         text not null,     -- ART, apto médico, curso, carnet...
+  descripcion  text,
+  vence_el     date,
+  archivo_path text,
+  created_at   timestamptz not null default now()
+);
+create index on public.empleado_documentos (empresa_id, vence_el);
+
+create table public.feriados (
+  id          uuid primary key default gen_random_uuid(),
+  empresa_id  uuid not null references public.empresas(id) on delete cascade,
+  fecha       date not null,
+  nombre      text not null,
+  unique (empresa_id, fecha)
+);
+
+-- updated_at
+create trigger trg_clientes_upd  before update on public.clientes  for each row execute function public.set_updated_at();
+create trigger trg_sitios_upd    before update on public.sitios    for each row execute function public.set_updated_at();
+create trigger trg_empleados_upd before update on public.empleados for each row execute function public.set_updated_at();
+
+-- auditoría
+create trigger aud_clientes  after insert or update or delete on public.clientes  for each row execute function public.auditar('comercial');
+create trigger aud_sitios    after insert or update or delete on public.sitios    for each row execute function public.auditar('comercial');
+create trigger aud_empleados after insert or update or delete on public.empleados for each row execute function public.auditar('personal');
+create trigger aud_documentos after insert or update or delete on public.empleado_documentos for each row execute function public.auditar('personal');
+create trigger aud_feriados  after insert or update or delete on public.feriados  for each row execute function public.auditar('configuracion');
+create trigger aud_perfiles  after insert or update or delete on public.perfiles  for each row execute function public.auditar('usuarios');
+create trigger aud_empresas  after update on public.empresas for each row execute function public.auditar('configuracion');
+
+-- ---------------------------------------------------------------------
+-- Geocerca en SQL puro (Haversine + ray casting). La misma lógica vive en lib/domain/geo.ts
+-- ---------------------------------------------------------------------
+create or replace function public.distancia_m(lat1 double precision, lng1 double precision,
+                                              lat2 double precision, lng2 double precision)
+returns double precision language sql immutable as $$
+  select 2 * 6371008.8 * asin(sqrt(
+    power(sin(radians(lat2 - lat1) / 2), 2) +
+    cos(radians(lat1)) * cos(radians(lat2)) * power(sin(radians(lng2 - lng1) / 2), 2)))
+$$;
+
+create or replace function public.punto_en_poligono(p_lat double precision, p_lng double precision, p_poly jsonb)
+returns boolean language plpgsql immutable as $$
+declare
+  n int := jsonb_array_length(p_poly);
+  i int; j int; dentro boolean := false;
+  yi double precision; xi double precision; yj double precision; xj double precision;
+begin
+  if n < 3 then return false; end if;
+  j := n - 1;
+  for i in 0 .. n - 1 loop
+    yi := (p_poly->i->>0)::double precision; xi := (p_poly->i->>1)::double precision;
+    yj := (p_poly->j->>0)::double precision; xj := (p_poly->j->>1)::double precision;
+    if ((yi > p_lat) <> (yj > p_lat)) and
+       (p_lng < (xj - xi) * (p_lat - yi) / (yj - yi) + xi) then
+      dentro := not dentro;
+    end if;
+    j := i;
+  end loop;
+  return dentro;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- RLS
+-- ---------------------------------------------------------------------
+select public._policies('clientes',
+  array['clientes.gestionar','reclamos.ver','turnos.ver','reportes.ver','cotizador.usar','prospectos.gestionar','panel.ver'],
+  array['clientes.gestionar']);
+select public._policies('sitios',
+  array['clientes.gestionar','turnos.ver','asistencia.ver','mapa.ver','reclamos.ver','pedidos.ver','stock.ver','checklists.gestionar','recorridos.gestionar','reportes.ver','panel.ver'],
+  array['clientes.gestionar'], 'id');
+select public._policies('empleados',
+  array['personal.ver','personal.gestionar','asistencia.ver','turnos.ver','horas.ver','prenomina.ver','ausencias.ver','mapa.ver','panel.ver'],
+  array['personal.gestionar']);
+select public._policies('empleado_sitios',
+  array['personal.ver','turnos.ver','ausencias.ver'],
+  array['personal.gestionar']);
+select public._policies('empleado_documentos', array['personal.ver'], array['personal.gestionar']);
+select public._policies('feriados',
+  array['panel.ver','horas.ver','prenomina.ver','turnos.ver','configuracion.gestionar'],
+  array['configuracion.gestionar']);
+
+-- Campo: cada persona ve su propio legajo y sus sitios habilitados
+create policy empleados_propio on public.empleados for select to authenticated
+  using (id = auth_empleado_id());
+create policy sitios_propios on public.sitios for select to authenticated
+  using (empresa_id = auth_empresa_id() and auth_empleado_id() is not null);
+create policy empleado_sitios_propio on public.empleado_sitios for select to authenticated
+  using (empleado_id = auth_empleado_id());
+create policy feriados_todos on public.feriados for select to authenticated
+  using (empresa_id = auth_empresa_id());
+-- Portal: el cliente ve su propia ficha y sus sitios
+create policy clientes_portal on public.clientes for select to authenticated
+  using (id = auth_cliente_id());
+create policy sitios_portal on public.sitios for select to authenticated
+  using (cliente_id is not null and cliente_id = auth_cliente_id());
+
+
+-- #####################################################################
+-- 0003_operacion.sql
+-- #####################################################################
+-- =====================================================================
+-- Jornix · 0003 · Operación: turnos, fichajes, faltas, licencias, novedades
+-- =====================================================================
+
+create table public.turnos (
+  id                 uuid primary key default gen_random_uuid(),
+  empresa_id         uuid not null references public.empresas(id) on delete cascade,
+  sitio_id           uuid not null references public.sitios(id) on delete cascade,
+  empleado_id        uuid references public.empleados(id) on delete set null, -- null = vacante
+  inicio             timestamptz not null,
+  fin                timestamptz not null,
+  pausa_min          integer not null default 0,
+  estado             text not null default 'planificado'
+                     check (estado in ('planificado','en_curso','completado','ausente','licencia','cancelado')),
+  es_cobertura       boolean not null default false,
+  turno_original_id  uuid references public.turnos(id) on delete set null,
+  notas              text,
+  created_at         timestamptz not null default now(),
+  updated_at         timestamptz not null default now(),
+  check (fin > inicio),
+  check (fin - inicio between interval '1 hour' and interval '16 hours')
+);
+create index on public.turnos (empresa_id, inicio);
+create index on public.turnos (empleado_id, inicio);
+create index on public.turnos (sitio_id, inicio);
+
+create table public.fichajes (
+  id                 uuid primary key default gen_random_uuid(),
+  empresa_id         uuid not null references public.empresas(id) on delete cascade,
+  empleado_id        uuid not null references public.empleados(id) on delete cascade,
+  turno_id           uuid references public.turnos(id) on delete set null,
+  sitio_id           uuid references public.sitios(id) on delete set null,
+  tipo               text not null check (tipo in ('entrada','salida','pausa_inicio','pausa_fin')),
+  hora               timestamptz not null,            -- hora efectiva (servidor, o dispositivo si sin señal)
+  hora_servidor      timestamptz not null default now(),
+  hora_dispositivo   timestamptz,
+  sin_senal          boolean not null default false,
+  lat                double precision,
+  lng                double precision,
+  precision_m        double precision,
+  distancia_m        double precision,
+  selfie_path        text,
+  estado             text not null check (estado in ('valido','observado','rechazado')),
+  motivos            text[] not null default '{}',
+  corrige_id         uuid references public.fichajes(id),
+  motivo_correccion  text,
+  autor_id           uuid references public.perfiles(id),
+  id_local           text,     -- idempotencia de la cola sin conexión
+  created_at         timestamptz not null default now(),
+  check (corrige_id is null or motivo_correccion is not null)
+);
+create index on public.fichajes (empresa_id, hora desc);
+create index on public.fichajes (empleado_id, hora);
+create index on public.fichajes (turno_id);
+create unique index on public.fichajes (empresa_id, id_local) where id_local is not null;
+
+-- Fichajes inmutables
+create trigger trg_fichajes_inmutable before update or delete on public.fichajes
+  for each row execute function public.bloquear_modificacion();
+
+create table public.faltas (
+  id                    uuid primary key default gen_random_uuid(),
+  empresa_id            uuid not null references public.empresas(id) on delete cascade,
+  turno_id              uuid not null references public.turnos(id) on delete cascade,
+  sitio_id              uuid not null references public.sitios(id) on delete cascade,
+  empleado_id           uuid references public.empleados(id) on delete set null,
+  motivo                text not null default 'sin_entrada' check (motivo in ('sin_entrada','licencia','vacante')),
+  estado                text not null default 'abierta' check (estado in ('abierta','cubierta','sin_cubrir','justificada')),
+  justificada           boolean not null default false,
+  detectada_en          timestamptz not null default now(),
+  vence_en              timestamptz,
+  cubrefaltas_id        uuid references public.empleados(id) on delete set null,
+  turno_cobertura_id    uuid references public.turnos(id) on delete set null,
+  resuelta_por          uuid references public.perfiles(id),
+  resuelta_en           timestamptz,
+  created_at            timestamptz not null default now(),
+  unique (turno_id)
+);
+create index on public.faltas (empresa_id, estado);
+
+create table public.licencias (
+  id                uuid primary key default gen_random_uuid(),
+  empresa_id        uuid not null references public.empresas(id) on delete cascade,
+  empleado_id       uuid not null references public.empleados(id) on delete cascade,
+  tipo              text not null,   -- enfermedad, vacaciones, estudio, familiar, otra
+  desde             date not null,
+  hasta             date not null,
+  paga              boolean not null default true,
+  certificado_path  text,
+  observaciones     text,
+  estado            text not null default 'pendiente' check (estado in ('pendiente','aprobada','rechazada')),
+  resuelta_por      uuid references public.perfiles(id),
+  resuelta_en       timestamptz,
+  motivo_rechazo    text,
+  created_at        timestamptz not null default now(),
+  check (hasta >= desde)
+);
+create index on public.licencias (empresa_id, estado);
+
+create table public.novedades (
+  id           uuid primary key default gen_random_uuid(),
+  empresa_id   uuid not null references public.empresas(id) on delete cascade,
+  sitio_id     uuid not null references public.sitios(id) on delete cascade,
+  empleado_id  uuid references public.empleados(id) on delete set null,
+  autor_id     uuid references public.perfiles(id),
+  texto        text not null,
+  foto_path    text,
+  created_at   timestamptz not null default now()
+);
+create index on public.novedades (sitio_id, created_at desc);
+
+create trigger trg_turnos_upd before update on public.turnos for each row execute function public.set_updated_at();
+create trigger aud_turnos    after insert or update or delete on public.turnos    for each row execute function public.auditar('turnos');
+create trigger aud_fichajes  after insert on public.fichajes for each row execute function public.auditar('asistencia');
+create trigger aud_faltas    after insert or update on public.faltas for each row execute function public.auditar('ausencias');
+create trigger aud_licencias after insert or update on public.licencias for each row execute function public.auditar('ausencias');
+
+-- ---------------------------------------------------------------------
+-- registrar_fichaje: el servidor decide válido / observado / rechazado
+-- ---------------------------------------------------------------------
+create or replace function public.registrar_fichaje(
+  p_tipo              text,
+  p_lat               double precision,
+  p_lng               double precision,
+  p_precision         double precision,
+  p_selfie_path       text,
+  p_hora_dispositivo  timestamptz default null,
+  p_sin_senal         boolean default false,
+  p_id_local          text default null
+) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare
+  v_perfil   perfiles;
+  v_empresa  empresas;
+  v_cfg      jsonb;
+  v_emp      empleados;
+  v_hora     timestamptz := now();
+  v_turno    turnos;
+  v_sitio    sitios;
+  v_dist     double precision;
+  v_dentro   boolean;
+  v_estado   text := 'valido';
+  v_motivos  text[] := '{}';
+  v_ultimo   text;
+  v_id       uuid;
+  v_ventana  interval;
+begin
+  if p_tipo not in ('entrada','salida','pausa_inicio','pausa_fin') then
+    raise exception 'Tipo de fichaje inválido';
+  end if;
+
+  select * into v_perfil from perfiles where id = auth.uid() and activo;
+  if not found then
+    return jsonb_build_object('estado','rechazado','motivos',array['sin_usuario']);
+  end if;
+  if not tiene_permiso('fichaje.marcar') then
+    return jsonb_build_object('estado','rechazado','motivos',array['sin_permiso']);
+  end if;
+  if v_perfil.empleado_id is null then
+    return jsonb_build_object('estado','rechazado','motivos',array['sin_legajo']);
+  end if;
+
+  -- Idempotencia: la cola sin conexión puede reenviar
+  if p_id_local is not null then
+    select id into v_id from fichajes where empresa_id = v_perfil.empresa_id and id_local = p_id_local;
+    if found then
+      return jsonb_build_object('id', v_id, 'estado', 'duplicado', 'motivos', '{}'::text[]);
+    end if;
+  end if;
+
+  select * into v_empresa from empresas where id = v_perfil.empresa_id;
+  v_cfg := v_empresa.config;
+  select * into v_emp from empleados where id = v_perfil.empleado_id and estado <> 'baja';
+  if not found then
+    return jsonb_build_object('estado','rechazado','motivos',array['sin_legajo']);
+  end if;
+
+  -- Hora: la pone el servidor salvo fichaje sin señal dentro de la ventana
+  if p_sin_senal and p_hora_dispositivo is not null then
+    v_ventana := make_interval(hours => coalesce((v_cfg->>'ventana_sin_senal_h')::int, 72));
+    if p_hora_dispositivo < now() - v_ventana or p_hora_dispositivo > now() + interval '5 minutes' then
+      v_estado := 'rechazado';
+      v_motivos := v_motivos || 'sin_senal_fuera_de_ventana';
+    end if;
+    v_hora := least(p_hora_dispositivo, now());
+  end if;
+
+  -- Turno del momento: desde 2 h antes del inicio hasta 4 h después del fin
+  select * into v_turno from turnos
+   where empleado_id = v_emp.id and estado not in ('cancelado','licencia')
+     and v_hora between inicio - interval '2 hours' and fin + interval '4 hours'
+   order by abs(extract(epoch from (inicio - v_hora))) limit 1;
+
+  if v_turno.id is not null then
+    select * into v_sitio from sitios where id = v_turno.sitio_id;
+  elsif p_lat is not null then
+    -- Sin turno: sitio habilitado más cercano (o el más cercano de la empresa)
+    select s.* into v_sitio from sitios s
+     where s.empresa_id = v_emp.empresa_id and s.activo
+       and (not exists (select 1 from empleado_sitios es where es.empleado_id = v_emp.id)
+            or exists (select 1 from empleado_sitios es where es.empleado_id = v_emp.id and es.sitio_id = s.id))
+     order by distancia_m(p_lat, p_lng, s.lat, s.lng) limit 1;
+  end if;
+
+  -- Geocerca
+  if v_sitio.id is null then
+    v_estado := 'rechazado';
+    v_motivos := v_motivos || 'sin_sitio';
+  elsif p_lat is null or p_lng is null then
+    if coalesce((v_cfg->>'exigir_geocerca')::boolean, true) then
+      v_estado := 'rechazado';
+      v_motivos := v_motivos || 'sin_ubicacion';
+    end if;
+  else
+    v_dist := distancia_m(p_lat, p_lng, v_sitio.lat, v_sitio.lng);
+    if v_sitio.poligono is not null and jsonb_array_length(v_sitio.poligono) >= 3 then
+      v_dentro := punto_en_poligono(p_lat, p_lng, v_sitio.poligono);
+    else
+      v_dentro := v_dist <= v_sitio.radio_m;
+    end if;
+    if not v_dentro and coalesce((v_cfg->>'exigir_geocerca')::boolean, true) then
+      if coalesce((v_cfg->>'permitir_fuera_geocerca')::boolean, false) then
+        if v_estado <> 'rechazado' then v_estado := 'observado'; end if;
+        v_motivos := v_motivos || 'fuera_geocerca';
+      else
+        v_estado := 'rechazado';
+        v_motivos := v_motivos || 'fuera_geocerca';
+      end if;
+    end if;
+    if p_precision is not null and p_precision > coalesce((v_cfg->>'precision_max_m')::numeric, 100) then
+      if v_estado = 'valido' then v_estado := 'observado'; end if;
+      v_motivos := v_motivos || 'gps_impreciso';
+    end if;
+  end if;
+
+  -- Selfie
+  if p_selfie_path is null and coalesce((v_cfg->>'exigir_selfie')::boolean, true) then
+    v_estado := 'rechazado';
+    v_motivos := v_motivos || 'sin_selfie';
+  end if;
+
+  -- Secuencia lógica (último fichaje vigente de las últimas 18 h)
+  select f.tipo into v_ultimo from fichajes f
+   where f.empleado_id = v_emp.id and f.estado <> 'rechazado'
+     and f.hora > v_hora - interval '18 hours' and f.hora <= v_hora
+     and not exists (select 1 from fichajes c where c.corrige_id = f.id)
+   order by f.hora desc limit 1;
+
+  if v_estado <> 'rechazado' then
+    if (p_tipo = 'entrada' and v_ultimo in ('entrada','pausa_inicio','pausa_fin')) then
+      v_estado := 'observado'; v_motivos := v_motivos || 'entrada_sobre_entrada';
+    elsif (p_tipo = 'salida' and (v_ultimo is null or v_ultimo = 'salida')) then
+      v_estado := 'observado'; v_motivos := v_motivos || 'salida_sin_entrada';
+    elsif (p_tipo = 'pausa_inicio' and (v_ultimo is null or v_ultimo in ('salida','pausa_inicio'))) then
+      v_estado := 'observado'; v_motivos := v_motivos || 'secuencia_invalida';
+    elsif (p_tipo = 'pausa_fin' and v_ultimo is distinct from 'pausa_inicio') then
+      v_estado := 'observado'; v_motivos := v_motivos || 'secuencia_invalida';
+    end if;
+  end if;
+
+  if p_sin_senal then v_motivos := v_motivos || 'sin_senal'; end if;
+
+  insert into fichajes (empresa_id, empleado_id, turno_id, sitio_id, tipo, hora, hora_dispositivo,
+                        sin_senal, lat, lng, precision_m, distancia_m, selfie_path, estado, motivos,
+                        autor_id, id_local)
+  values (v_emp.empresa_id, v_emp.id, v_turno.id, v_sitio.id, p_tipo, v_hora, p_hora_dispositivo,
+          coalesce(p_sin_senal,false), p_lat, p_lng, p_precision, round(v_dist::numeric, 1), p_selfie_path,
+          v_estado, v_motivos, v_perfil.id, p_id_local)
+  returning id into v_id;
+
+  -- Estado del turno
+  if v_estado <> 'rechazado' and v_turno.id is not null then
+    if p_tipo = 'entrada' and v_turno.estado in ('planificado','ausente') then
+      update turnos set estado = 'en_curso' where id = v_turno.id;
+      update faltas set estado = 'justificada', resuelta_en = now()
+       where turno_id = v_turno.id and estado = 'abierta' and motivo = 'sin_entrada';
+    elsif p_tipo = 'salida' then
+      update turnos set estado = 'completado' where id = v_turno.id;
+    end if;
+  end if;
+
+  return jsonb_build_object(
+    'id', v_id, 'estado', v_estado, 'motivos', v_motivos,
+    'distancia_m', round(v_dist::numeric, 0), 'radio_m', v_sitio.radio_m,
+    'sitio', v_sitio.nombre, 'hora', v_hora, 'turno_id', v_turno.id);
+end $$;
+grant execute on function public.registrar_fichaje(text, double precision, double precision, double precision, text, timestamptz, boolean, text) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- corregir_fichaje: nunca edita; agrega un registro nuevo con motivo y autor
+-- ---------------------------------------------------------------------
+create or replace function public.corregir_fichaje(
+  p_empleado  uuid,
+  p_tipo      text,
+  p_hora      timestamptz,
+  p_motivo    text,
+  p_original  uuid default null,
+  p_turno     uuid default null
+) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v_emp empleados; v_turno turnos; v_id uuid; v_orig fichajes;
+begin
+  perform exigir_permiso('asistencia.corregir');
+  if coalesce(trim(p_motivo), '') = '' then raise exception 'El motivo es obligatorio'; end if;
+  select * into v_emp from empleados where id = p_empleado and empresa_id = auth_empresa_id();
+  if not found then raise exception 'Empleado inexistente'; end if;
+
+  if p_original is not null then
+    select * into v_orig from fichajes where id = p_original and empresa_id = auth_empresa_id();
+    if not found then raise exception 'Fichaje original inexistente'; end if;
+    p_turno := coalesce(p_turno, v_orig.turno_id);
+  end if;
+  if p_turno is not null then
+    select * into v_turno from turnos where id = p_turno and empresa_id = auth_empresa_id();
+  end if;
+
+  insert into fichajes (empresa_id, empleado_id, turno_id, sitio_id, tipo, hora, estado, motivos,
+                        corrige_id, motivo_correccion, autor_id)
+  values (v_emp.empresa_id, v_emp.id, v_turno.id, coalesce(v_turno.sitio_id, v_orig.sitio_id), p_tipo, p_hora,
+          'valido', array['correccion'], p_original, p_motivo, auth.uid())
+  returning id into v_id;
+
+  if v_turno.id is not null then
+    if p_tipo = 'entrada' and v_turno.estado in ('planificado','ausente') then
+      update turnos set estado = 'en_curso' where id = v_turno.id;
+    elsif p_tipo = 'salida' then
+      update turnos set estado = 'completado' where id = v_turno.id;
+    end if;
+  end if;
+  return v_id;
+end $$;
+grant execute on function public.corregir_fichaje(uuid, text, timestamptz, text, uuid, uuid) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- detectar_faltas (pg_cron cada 5 min): turnos sin entrada pasada la tolerancia
+-- ---------------------------------------------------------------------
+create or replace function public.detectar_faltas() returns integer
+language plpgsql security definer set search_path = public as $$
+declare r record; n int := 0;
+begin
+  for r in
+    select t.*, e.config, s.nombre as sitio_nombre
+      from turnos t
+      join empresas e on e.id = t.empresa_id
+      join sitios s on s.id = t.sitio_id
+     where t.estado = 'planificado'
+       and t.inicio > now() - interval '1 day'
+       and t.inicio + make_interval(mins => coalesce((e.config->>'tolerancia_min')::int, 5)) < now()
+       and not exists (select 1 from fichajes f where f.turno_id = t.id and f.tipo = 'entrada' and f.estado <> 'rechazado')
+       and not exists (select 1 from faltas fa where fa.turno_id = t.id)
+  loop
+    update turnos set estado = 'ausente' where id = r.id;
+    insert into faltas (empresa_id, turno_id, sitio_id, empleado_id, motivo, vence_en)
+    values (r.empresa_id, r.id, r.sitio_id, r.empleado_id,
+            case when r.empleado_id is null then 'vacante' else 'sin_entrada' end,
+            r.inicio + make_interval(mins => coalesce((r.config->>'ventana_cobertura_min')::int, 60)));
+    perform notificar(r.empresa_id, 'cobertura.asignar', 'falta',
+      'Falta sin cubrir · ' || r.sitio_nombre,
+      'Turno de las ' || to_char(r.inicio at time zone 'UTC', 'HH24:MI') || ' UTC sin entrada', '/panel/ausencias');
+    n := n + 1;
+  end loop;
+
+  -- Faltas cuya ventana venció sin cobertura
+  update faltas set estado = 'sin_cubrir'
+   where estado = 'abierta' and vence_en is not null and vence_en < now() - interval '12 hours';
+  return n;
+end $$;
+revoke all on function public.detectar_faltas() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- Cubrefaltas: sugerencia y asignación
+-- ---------------------------------------------------------------------
+create or replace function public.sugerir_cubrefaltas(p_falta uuid)
+returns table (empleado_id uuid, nombre text, conoce_sitio boolean, turnos_en_sitio bigint)
+language plpgsql stable security definer set search_path = public as $$
+declare v_falta faltas; v_turno turnos;
+begin
+  perform exigir_permiso('cobertura.asignar');
+  select * into v_falta from faltas where id = p_falta and empresa_id = auth_empresa_id();
+  if not found then raise exception 'Falta inexistente'; end if;
+  select * into v_turno from turnos where id = v_falta.turno_id;
+  return query
+    select e.id, e.apellido || ', ' || e.nombre,
+           exists (select 1 from empleado_sitios es where es.empleado_id = e.id and es.sitio_id = v_turno.sitio_id),
+           (select count(*) from turnos t2 where t2.empleado_id = e.id and t2.sitio_id = v_turno.sitio_id and t2.estado = 'completado')
+      from empleados e
+     where e.empresa_id = v_falta.empresa_id and e.estado = 'activo'
+       and e.es_cubrefaltas
+       and e.id is distinct from v_falta.empleado_id
+       and not exists (select 1 from turnos t3 where t3.empleado_id = e.id and t3.estado not in ('cancelado')
+                       and tstzrange(t3.inicio, t3.fin) && tstzrange(v_turno.inicio, v_turno.fin))
+     order by 3 desc, 4 desc, 2;
+end $$;
+grant execute on function public.sugerir_cubrefaltas(uuid) to authenticated;
+
+create or replace function public.asignar_cubrefaltas(p_falta uuid, p_empleado uuid) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v_falta faltas; v_turno turnos; v_nuevo uuid;
+begin
+  perform exigir_permiso('cobertura.asignar');
+  select * into v_falta from faltas where id = p_falta and empresa_id = auth_empresa_id() for update;
+  if not found then raise exception 'Falta inexistente'; end if;
+  if v_falta.estado not in ('abierta','sin_cubrir') then raise exception 'La falta ya fue resuelta'; end if;
+  if not exists (select 1 from empleados where id = p_empleado and empresa_id = v_falta.empresa_id and estado = 'activo') then
+    raise exception 'Cubrefaltas inválido';
+  end if;
+  select * into v_turno from turnos where id = v_falta.turno_id;
+
+  insert into turnos (empresa_id, sitio_id, empleado_id, inicio, fin, pausa_min, estado, es_cobertura, turno_original_id, notas)
+  values (v_turno.empresa_id, v_turno.sitio_id, p_empleado,
+          greatest(v_turno.inicio, date_trunc('minute', now())), v_turno.fin, v_turno.pausa_min,
+          'planificado', true, v_turno.id, 'Cobertura de falta')
+  returning id into v_nuevo;
+
+  update faltas set estado = 'cubierta', cubrefaltas_id = p_empleado, turno_cobertura_id = v_nuevo,
+                    resuelta_por = auth.uid(), resuelta_en = now()
+   where id = p_falta;
+  return v_nuevo;
+end $$;
+grant execute on function public.asignar_cubrefaltas(uuid, uuid) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- Licencias: al aprobar, los turnos del rango pasan a cobertura
+-- ---------------------------------------------------------------------
+create or replace function public.resolver_licencia(p_licencia uuid, p_aprobar boolean, p_motivo text default null)
+returns void language plpgsql security definer set search_path = public as $$
+declare v_lic licencias; t record; v_tz text;
+begin
+  perform exigir_permiso('licencias.aprobar');
+  select * into v_lic from licencias where id = p_licencia and empresa_id = auth_empresa_id() for update;
+  if not found then raise exception 'Licencia inexistente'; end if;
+  if v_lic.estado <> 'pendiente' then raise exception 'La licencia ya fue resuelta'; end if;
+
+  if not p_aprobar then
+    update licencias set estado = 'rechazada', motivo_rechazo = p_motivo, resuelta_por = auth.uid(), resuelta_en = now()
+     where id = p_licencia;
+    return;
+  end if;
+
+  update licencias set estado = 'aprobada', resuelta_por = auth.uid(), resuelta_en = now() where id = p_licencia;
+
+  for t in
+    select tu.* , s.zona_horaria from turnos tu join sitios s on s.id = tu.sitio_id
+     where tu.empleado_id = v_lic.empleado_id
+       and tu.estado in ('planificado','ausente')
+       and (tu.inicio at time zone s.zona_horaria)::date between v_lic.desde and v_lic.hasta
+  loop
+    update turnos set estado = 'licencia' where id = t.id;
+    insert into faltas (empresa_id, turno_id, sitio_id, empleado_id, motivo, justificada, vence_en)
+    values (t.empresa_id, t.id, t.sitio_id, t.empleado_id, 'licencia', true, t.inicio)
+    on conflict (turno_id) do update set motivo = 'licencia', justificada = true;
+  end loop;
+end $$;
+grant execute on function public.resolver_licencia(uuid, boolean, text) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- RLS
+-- ---------------------------------------------------------------------
+select public._policies('turnos',
+  array['turnos.ver','turnos.gestionar','asistencia.ver','ausencias.ver','mapa.ver','horas.ver','prenomina.ver','panel.ver','reportes.ver'],
+  array['turnos.gestionar'], 'sitio_id');
+select public._policies('fichajes',
+  array['asistencia.ver','mapa.ver','horas.ver','prenomina.ver','panel.ver','reportes.ver'],
+  null, 'sitio_id');   -- sólo se insertan vía registrar_fichaje / corregir_fichaje
+select public._policies('faltas',
+  array['ausencias.ver','cobertura.asignar','panel.ver','prenomina.ver','reportes.ver'],
+  array['cobertura.asignar'], 'sitio_id');
+select public._policies('licencias',
+  array['ausencias.ver','licencias.aprobar','prenomina.ver','personal.ver'],
+  array['licencias.aprobar']);
+select public._policies('novedades',
+  array['asistencia.ver','panel.ver','recorridos.gestionar'],
+  array['asistencia.ver'], 'sitio_id');
+
+-- Campo: lo propio
+create policy turnos_propios on public.turnos for select to authenticated
+  using (empleado_id = auth_empleado_id());
+create policy fichajes_propios on public.fichajes for select to authenticated
+  using (empleado_id = auth_empleado_id());
+create policy licencias_propias_leer on public.licencias for select to authenticated
+  using (empleado_id = auth_empleado_id());
+create policy licencias_propias_crear on public.licencias for insert to authenticated
+  with check (empleado_id = auth_empleado_id() and empresa_id = auth_empresa_id()
+              and tiene_permiso('licencias.solicitar') and estado = 'pendiente');
+create policy novedades_campo_crear on public.novedades for insert to authenticated
+  with check (empresa_id = auth_empresa_id() and empleado_id = auth_empleado_id());
+create policy novedades_campo_leer on public.novedades for select to authenticated
+  using (empleado_id = auth_empleado_id());
+
+
+-- #####################################################################
+-- 0004_prenomina.sql
+-- #####################################################################
+-- =====================================================================
+-- Jornix · 0004 · Prenómina (validada = congelada para siempre)
+-- El cálculo se hace en lib/domain/prenomina.ts (server action) y se persiste acá.
+-- =====================================================================
+
+create table public.prenominas (
+  id             uuid primary key default gen_random_uuid(),
+  empresa_id     uuid not null references public.empresas(id) on delete cascade,
+  nombre         text not null,
+  tipo_periodo   text not null check (tipo_periodo in ('semanal','quincenal','mensual','libre')),
+  desde          date not null,
+  hasta          date not null,
+  estado         text not null default 'borrador' check (estado in ('borrador','validada')),
+  total          numeric(16,2) not null default 0,
+  calculada_en   timestamptz,
+  validada_por   uuid references public.perfiles(id),
+  validada_en    timestamptz,
+  created_at     timestamptz not null default now(),
+  check (hasta >= desde)
+);
+create index on public.prenominas (empresa_id, desde desc);
+
+create table public.prenomina_items (
+  id                     uuid primary key default gen_random_uuid(),
+  empresa_id             uuid not null references public.empresas(id) on delete cascade,
+  prenomina_id           uuid not null references public.prenominas(id) on delete cascade,
+  empleado_id            uuid not null references public.empleados(id) on delete cascade,
+  modalidad              text not null,
+  jornadas               integer not null default 0,
+  min_trabajados         integer not null default 0,
+  min_normales           integer not null default 0,
+  min_extra              integer not null default 0,
+  min_nocturnos          integer not null default 0,
+  min_feriado            integer not null default 0,
+  min_retardo            integer not null default 0,
+  min_salida_anticipada  integer not null default 0,
+  jornadas_incompletas   integer not null default 0,
+  faltas_injustificadas  integer not null default 0,
+  basico                 numeric(14,2) not null default 0,
+  importe_extra          numeric(14,2) not null default 0,
+  importe_nocturno       numeric(14,2) not null default 0,
+  importe_feriado        numeric(14,2) not null default 0,
+  descuento_retardos     numeric(14,2) not null default 0,
+  descuento_faltas       numeric(14,2) not null default 0,
+  bonos                  numeric(14,2) not null default 0,
+  descuentos             numeric(14,2) not null default 0,
+  total                  numeric(14,2) not null default 0,
+  detalle                jsonb,
+  unique (prenomina_id, empleado_id)
+);
+
+-- Congelamiento: una prenómina validada rechaza cualquier cambio, para siempre
+create or replace function public.prenomina_congelada() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v_estado text;
+begin
+  if tg_table_name = 'prenominas' then
+    if old.estado = 'validada' then
+      raise exception 'Prenómina validada: no admite cambios' using errcode = '42501';
+    end if;
+    return coalesce(new, old);
+  end if;
+  select estado into v_estado from prenominas where id = coalesce(new.prenomina_id, old.prenomina_id);
+  if v_estado = 'validada' then
+    raise exception 'Prenómina validada: no admite cambios' using errcode = '42501';
+  end if;
+  return coalesce(new, old);
+end $$;
+
+create trigger trg_prenominas_congelada before update or delete on public.prenominas
+  for each row execute function public.prenomina_congelada();
+create trigger trg_prenomina_items_congelada before insert or update or delete on public.prenomina_items
+  for each row execute function public.prenomina_congelada();
+
+create trigger aud_prenominas after insert or update or delete on public.prenominas
+  for each row execute function public.auditar('prenomina');
+create trigger aud_prenomina_items after update on public.prenomina_items
+  for each row execute function public.auditar('prenomina');
+
+create or replace function public.validar_prenomina(p_id uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare v prenominas;
+begin
+  perform exigir_permiso('prenomina.validar');
+  select * into v from prenominas where id = p_id and empresa_id = auth_empresa_id() for update;
+  if not found then raise exception 'Prenómina inexistente'; end if;
+  if v.estado = 'validada' then raise exception 'Ya está validada'; end if;
+  if v.calculada_en is null then raise exception 'Calcule la prenómina antes de validarla'; end if;
+  update prenominas
+     set estado = 'validada', validada_por = auth.uid(), validada_en = now(),
+         total = (select coalesce(sum(total),0) from prenomina_items where prenomina_id = p_id)
+   where id = p_id;
+end $$;
+grant execute on function public.validar_prenomina(uuid) to authenticated;
+
+select public._policies('prenominas', array['prenomina.ver','prenomina.generar','prenomina.validar'], array['prenomina.generar']);
+select public._policies('prenomina_items', array['prenomina.ver','prenomina.generar','prenomina.validar'], array['prenomina.generar']);
+
+
+-- #####################################################################
+-- 0005_materiales.sql
+-- #####################################################################
+-- =====================================================================
+-- Jornix · 0005 · Materiales: catálogo, depósitos, stock, pedidos, entregas, compras
+-- =====================================================================
+
+create table public.materiales (
+  id              uuid primary key default gen_random_uuid(),
+  empresa_id      uuid not null references public.empresas(id) on delete cascade,
+  codigo          text not null,
+  nombre          text not null,
+  categoria       text,
+  tipo            text not null default 'material' check (tipo in ('material','epp','herramienta')),
+  unidad          text not null default 'u',
+  costo_unitario  numeric(14,2) not null default 0,
+  stock_minimo    numeric(14,3) not null default 0,
+  activo          boolean not null default true,
+  created_at      timestamptz not null default now(),
+  updated_at      timestamptz not null default now(),
+  unique (empresa_id, codigo)
+);
+
+create table public.depositos (
+  id          uuid primary key default gen_random_uuid(),
+  empresa_id  uuid not null references public.empresas(id) on delete cascade,
+  nombre      text not null,
+  tipo        text not null default 'central' check (tipo in ('central','panol','obra','cliente')),
+  sitio_id    uuid references public.sitios(id) on delete set null,
+  activo      boolean not null default true,
+  created_at  timestamptz not null default now()
+);
+
+create table public.stock_existencias (
+  empresa_id   uuid not null references public.empresas(id) on delete cascade,
+  deposito_id  uuid not null references public.depositos(id) on delete cascade,
+  material_id  uuid not null references public.materiales(id) on delete cascade,
+  cantidad     numeric(14,3) not null default 0,
+  primary key (deposito_id, material_id)
+);
+
+create table public.stock_movimientos (
+  id                   uuid primary key default gen_random_uuid(),
+  empresa_id           uuid not null references public.empresas(id) on delete cascade,
+  tipo                 text not null check (tipo in ('ingreso','egreso','consumo','transferencia','ajuste')),
+  material_id          uuid not null references public.materiales(id),
+  deposito_id          uuid not null references public.depositos(id),
+  deposito_destino_id  uuid references public.depositos(id),
+  cantidad             numeric(14,3) not null,   -- positiva; en 'ajuste' puede ser negativa
+  costo_unitario       numeric(14,2),
+  sitio_id             uuid references public.sitios(id),   -- imputación de consumo
+  referencia_tipo      text,      -- entrega, recepcion, manual
+  referencia_id        uuid,
+  observacion          text,
+  autor_id             uuid references public.perfiles(id) default auth.uid(),
+  created_at           timestamptz not null default now(),
+  check (tipo = 'ajuste' or cantidad > 0),
+  check (tipo <> 'transferencia' or deposito_destino_id is not null)
+);
+create index on public.stock_movimientos (empresa_id, created_at desc);
+create index on public.stock_movimientos (sitio_id, created_at) where sitio_id is not null;
+
+create trigger trg_stock_mov_inmutable before update or delete on public.stock_movimientos
+  for each row execute function public.bloquear_modificacion();
+
+-- Aplica el movimiento a las existencias; no permite negativo salvo configuración
+create or replace function public.aplicar_movimiento() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v_delta numeric; v_cant numeric; v_permite boolean;
+begin
+  select coalesce((config->>'stock_permite_negativo')::boolean, false) into v_permite
+    from empresas where id = new.empresa_id;
+
+  v_delta := case new.tipo
+    when 'ingreso' then new.cantidad
+    when 'ajuste'  then new.cantidad
+    else -new.cantidad end;
+
+  insert into stock_existencias (empresa_id, deposito_id, material_id, cantidad)
+  values (new.empresa_id, new.deposito_id, new.material_id, v_delta)
+  on conflict (deposito_id, material_id) do update set cantidad = stock_existencias.cantidad + v_delta
+  returning cantidad into v_cant;
+
+  if v_cant < 0 and not v_permite then
+    raise exception 'Stock insuficiente en el depósito (quedaría en %)', v_cant using errcode = '23514';
+  end if;
+
+  if new.tipo = 'transferencia' then
+    insert into stock_existencias (empresa_id, deposito_id, material_id, cantidad)
+    values (new.empresa_id, new.deposito_destino_id, new.material_id, new.cantidad)
+    on conflict (deposito_id, material_id) do update set cantidad = stock_existencias.cantidad + new.cantidad;
+  end if;
+  return new;
+end $$;
+create trigger trg_aplicar_movimiento after insert on public.stock_movimientos
+  for each row execute function public.aplicar_movimiento();
+
+-- ---------------------------------------------------------------------
+-- Pedidos de materiales
+-- ---------------------------------------------------------------------
+create table public.pedidos (
+  id               uuid primary key default gen_random_uuid(),
+  empresa_id       uuid not null references public.empresas(id) on delete cascade,
+  numero           integer,
+  sitio_id         uuid not null references public.sitios(id),
+  empleado_id      uuid references public.empleados(id),
+  creado_por       uuid references public.perfiles(id) default auth.uid(),
+  prioridad        text not null default 'normal' check (prioridad in ('baja','normal','alta','urgente')),
+  fecha_necesaria  date,
+  observaciones    text,
+  estado           text not null default 'pendiente'
+                   check (estado in ('pendiente','aprobado','parcial','entregado','rechazado','cancelado')),
+  motivo_rechazo   text,
+  aprobado_por     uuid references public.perfiles(id),
+  aprobado_en      timestamptz,
+  id_local         text,
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now(),
+  unique (empresa_id, numero)
+);
+create unique index on public.pedidos (empresa_id, id_local) where id_local is not null;
+create index on public.pedidos (empresa_id, estado);
+
+create table public.pedido_items (
+  id                  uuid primary key default gen_random_uuid(),
+  empresa_id          uuid not null references public.empresas(id) on delete cascade,
+  pedido_id           uuid not null references public.pedidos(id) on delete cascade,
+  material_id         uuid not null references public.materiales(id),
+  cantidad            numeric(14,3) not null check (cantidad > 0),
+  cantidad_aprobada   numeric(14,3),
+  cantidad_entregada  numeric(14,3) not null default 0
+);
+
+create table public.entregas (
+  id             uuid primary key default gen_random_uuid(),
+  empresa_id     uuid not null references public.empresas(id) on delete cascade,
+  numero         integer,     -- número de remito
+  pedido_id      uuid not null references public.pedidos(id),
+  deposito_id    uuid not null references public.depositos(id),
+  recibe_nombre  text not null,
+  firma_path     text,
+  entregado_por  uuid references public.perfiles(id) default auth.uid(),
+  created_at     timestamptz not null default now(),
+  unique (empresa_id, numero)
+);
+
+create table public.entrega_items (
+  id              uuid primary key default gen_random_uuid(),
+  empresa_id      uuid not null references public.empresas(id) on delete cascade,
+  entrega_id      uuid not null references public.entregas(id) on delete cascade,
+  pedido_item_id  uuid not null references public.pedido_items(id),
+  material_id     uuid not null references public.materiales(id),
+  cantidad        numeric(14,3) not null check (cantidad > 0)
+);
+
+create table public.sitio_contratado (
+  id                uuid primary key default gen_random_uuid(),
+  empresa_id        uuid not null references public.empresas(id) on delete cascade,
+  sitio_id          uuid not null references public.sitios(id) on delete cascade,
+  material_id       uuid not null references public.materiales(id) on delete cascade,
+  cantidad_mensual  numeric(14,3) not null check (cantidad_mensual >= 0),
+  unique (sitio_id, material_id)
+);
+
+-- ---------------------------------------------------------------------
+-- Compras
+-- ---------------------------------------------------------------------
+create table public.proveedores (
+  id          uuid primary key default gen_random_uuid(),
+  empresa_id  uuid not null references public.empresas(id) on delete cascade,
+  nombre      text not null,
+  cuit        text,
+  contacto    text,
+  email       text,
+  telefono    text,
+  activo      boolean not null default true,
+  created_at  timestamptz not null default now()
+);
+
+create table public.ordenes_compra (
+  id             uuid primary key default gen_random_uuid(),
+  empresa_id     uuid not null references public.empresas(id) on delete cascade,
+  numero         integer,
+  proveedor_id   uuid not null references public.proveedores(id),
+  deposito_id    uuid not null references public.depositos(id),
+  fecha          date not null default current_date,
+  estado         text not null default 'borrador' check (estado in ('borrador','emitida','parcial','recibida','anulada')),
+  observaciones  text,
+  creado_por     uuid references public.perfiles(id) default auth.uid(),
+  created_at     timestamptz not null default now(),
+  unique (empresa_id, numero)
+);
+
+create table public.orden_compra_items (
+  id                 uuid primary key default gen_random_uuid(),
+  empresa_id         uuid not null references public.empresas(id) on delete cascade,
+  orden_id           uuid not null references public.ordenes_compra(id) on delete cascade,
+  material_id        uuid not null references public.materiales(id),
+  cantidad           numeric(14,3) not null check (cantidad > 0),
+  costo_unitario     numeric(14,2) not null default 0,
+  cantidad_recibida  numeric(14,3) not null default 0
+);
+
+create table public.recepciones (
+  id              uuid primary key default gen_random_uuid(),
+  empresa_id      uuid not null references public.empresas(id) on delete cascade,
+  orden_id        uuid not null references public.ordenes_compra(id),
+  factura_numero  text,
+  factura_fecha   date,
+  items           jsonb not null,
+  recibido_por    uuid references public.perfiles(id) default auth.uid(),
+  created_at      timestamptz not null default now()
+);
+
+-- numeración, updated_at, auditoría
+create trigger trg_pedidos_numero  before insert on public.pedidos        for each row execute function public.set_numero('pedido');
+create trigger trg_entregas_numero before insert on public.entregas       for each row execute function public.set_numero('remito');
+create trigger trg_oc_numero       before insert on public.ordenes_compra for each row execute function public.set_numero('orden_compra');
+create trigger trg_materiales_upd  before update on public.materiales     for each row execute function public.set_updated_at();
+create trigger trg_pedidos_upd     before update on public.pedidos        for each row execute function public.set_updated_at();
+create trigger aud_materiales after insert or update or delete on public.materiales     for each row execute function public.auditar('stock');
+create trigger aud_pedidos    after insert or update or delete on public.pedidos        for each row execute function public.auditar('pedidos');
+create trigger aud_oc         after insert or update or delete on public.ordenes_compra for each row execute function public.auditar('compras');
+create trigger aud_stock_mov  after insert on public.stock_movimientos for each row execute function public.auditar('stock');
+
+-- Aviso de pedido nuevo
+create or replace function public.notificar_pedido() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform notificar(new.empresa_id, 'pedidos.aprobar', 'pedido',
+    'Pedido #' || new.numero || ' por aprobar',
+    (select nombre from sitios where id = new.sitio_id) || ' · prioridad ' || new.prioridad, '/panel/pedidos');
+  return new;
+end $$;
+create trigger trg_notificar_pedido after insert on public.pedidos for each row execute function public.notificar_pedido();
+
+-- ---------------------------------------------------------------------
+-- Funciones de negocio
+-- ---------------------------------------------------------------------
+-- p_items: [{"material_id": uuid, "cantidad": n}]
+create or replace function public.crear_pedido(p_sitio uuid, p_prioridad text, p_fecha date,
+  p_observaciones text, p_items jsonb, p_id_local text default null) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v_id uuid; v_emp uuid := auth_empresa_id(); it jsonb;
+begin
+  perform exigir_permiso('pedidos.crear');
+  if p_id_local is not null then
+    select id into v_id from pedidos where empresa_id = v_emp and id_local = p_id_local;
+    if found then return v_id; end if;
+  end if;
+  if jsonb_array_length(coalesce(p_items,'[]')) = 0 then raise exception 'El pedido no tiene materiales'; end if;
+  if not exists (select 1 from sitios where id = p_sitio and empresa_id = v_emp) then raise exception 'Sitio inválido'; end if;
+
+  insert into pedidos (empresa_id, sitio_id, empleado_id, prioridad, fecha_necesaria, observaciones, id_local)
+  values (v_emp, p_sitio, auth_empleado_id(), coalesce(p_prioridad,'normal'), p_fecha, p_observaciones, p_id_local)
+  returning id into v_id;
+
+  for it in select * from jsonb_array_elements(p_items) loop
+    if not exists (select 1 from materiales where id = (it->>'material_id')::uuid and empresa_id = v_emp) then
+      raise exception 'Material inválido';
+    end if;
+    insert into pedido_items (empresa_id, pedido_id, material_id, cantidad)
+    values (v_emp, v_id, (it->>'material_id')::uuid, (it->>'cantidad')::numeric);
+  end loop;
+  return v_id;
+end $$;
+grant execute on function public.crear_pedido(uuid, text, date, text, jsonb, text) to authenticated;
+
+-- p_items: [{"id": pedido_item_id, "cantidad_aprobada": n}]
+create or replace function public.resolver_pedido(p_pedido uuid, p_aprobar boolean, p_items jsonb default null,
+  p_motivo text default null) returns void
+language plpgsql security definer set search_path = public as $$
+declare v pedidos; it jsonb;
+begin
+  perform exigir_permiso('pedidos.aprobar');
+  select * into v from pedidos where id = p_pedido and empresa_id = auth_empresa_id() for update;
+  if not found then raise exception 'Pedido inexistente'; end if;
+  if v.estado <> 'pendiente' then raise exception 'El pedido ya fue resuelto'; end if;
+
+  if not p_aprobar then
+    if coalesce(trim(p_motivo),'') = '' then raise exception 'Indique el motivo del rechazo'; end if;
+    update pedidos set estado = 'rechazado', motivo_rechazo = p_motivo, aprobado_por = auth.uid(), aprobado_en = now()
+     where id = p_pedido;
+    return;
+  end if;
+
+  update pedido_items set cantidad_aprobada = cantidad where pedido_id = p_pedido;
+  if p_items is not null then
+    for it in select * from jsonb_array_elements(p_items) loop
+      update pedido_items set cantidad_aprobada = greatest((it->>'cantidad_aprobada')::numeric, 0)
+       where id = (it->>'id')::uuid and pedido_id = p_pedido;
+    end loop;
+  end if;
+  update pedidos set estado = 'aprobado', aprobado_por = auth.uid(), aprobado_en = now() where id = p_pedido;
+end $$;
+grant execute on function public.resolver_pedido(uuid, boolean, jsonb, text) to authenticated;
+
+-- p_items: [{"id": pedido_item_id, "cantidad": n}]
+create or replace function public.entregar_pedido(p_pedido uuid, p_deposito uuid, p_items jsonb,
+  p_recibe_nombre text, p_firma_path text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v pedidos; v_entrega uuid; it jsonb; pi pedido_items; v_cant numeric; v_costo numeric; v_pend numeric;
+begin
+  perform exigir_permiso('pedidos.entregar');
+  select * into v from pedidos where id = p_pedido and empresa_id = auth_empresa_id() for update;
+  if not found then raise exception 'Pedido inexistente'; end if;
+  if v.estado not in ('aprobado','parcial') then raise exception 'El pedido no está aprobado'; end if;
+  if coalesce(trim(p_recibe_nombre),'') = '' then raise exception 'Indique quién recibe'; end if;
+  if not exists (select 1 from depositos where id = p_deposito and empresa_id = v.empresa_id) then
+    raise exception 'Depósito inválido';
+  end if;
+
+  insert into entregas (empresa_id, pedido_id, deposito_id, recibe_nombre, firma_path)
+  values (v.empresa_id, p_pedido, p_deposito, p_recibe_nombre, p_firma_path)
+  returning id into v_entrega;
+
+  for it in select * from jsonb_array_elements(p_items) loop
+    v_cant := (it->>'cantidad')::numeric;
+    continue when v_cant is null or v_cant <= 0;
+    select * into pi from pedido_items where id = (it->>'id')::uuid and pedido_id = p_pedido for update;
+    if not found then raise exception 'Ítem inválido'; end if;
+    if pi.cantidad_entregada + v_cant > coalesce(pi.cantidad_aprobada, pi.cantidad) then
+      raise exception 'Se intenta entregar más de lo aprobado';
+    end if;
+    select costo_unitario into v_costo from materiales where id = pi.material_id;
+
+    insert into entrega_items (empresa_id, entrega_id, pedido_item_id, material_id, cantidad)
+    values (v.empresa_id, v_entrega, pi.id, pi.material_id, v_cant);
+
+    insert into stock_movimientos (empresa_id, tipo, material_id, deposito_id, cantidad, costo_unitario,
+                                   sitio_id, referencia_tipo, referencia_id)
+    values (v.empresa_id, 'consumo', pi.material_id, p_deposito, v_cant, v_costo, v.sitio_id, 'entrega', v_entrega);
+
+    update pedido_items set cantidad_entregada = cantidad_entregada + v_cant where id = pi.id;
+  end loop;
+
+  if not exists (select 1 from entrega_items where entrega_id = v_entrega) then
+    raise exception 'La entrega no tiene cantidades';
+  end if;
+
+  select coalesce(sum(coalesce(cantidad_aprobada, cantidad) - cantidad_entregada), 0) into v_pend
+    from pedido_items where pedido_id = p_pedido;
+  update pedidos set estado = case when v_pend <= 0 then 'entregado' else 'parcial' end where id = p_pedido;
+  return v_entrega;
+end $$;
+grant execute on function public.entregar_pedido(uuid, uuid, jsonb, text, text) to authenticated;
+
+-- p_items: [{"id": orden_compra_item_id, "cantidad": n, "costo_unitario": n}]
+create or replace function public.recibir_orden_compra(p_orden uuid, p_items jsonb,
+  p_factura text default null, p_factura_fecha date default null) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v ordenes_compra; v_rec uuid; it jsonb; oi orden_compra_items; v_cant numeric; v_costo numeric; v_pend numeric;
+begin
+  perform exigir_permiso('compras.gestionar');
+  select * into v from ordenes_compra where id = p_orden and empresa_id = auth_empresa_id() for update;
+  if not found then raise exception 'Orden inexistente'; end if;
+  if v.estado not in ('emitida','parcial') then raise exception 'La orden no está emitida'; end if;
+
+  insert into recepciones (empresa_id, orden_id, factura_numero, factura_fecha, items)
+  values (v.empresa_id, p_orden, p_factura, p_factura_fecha, p_items) returning id into v_rec;
+
+  for it in select * from jsonb_array_elements(p_items) loop
+    v_cant := (it->>'cantidad')::numeric;
+    continue when v_cant is null or v_cant <= 0;
+    select * into oi from orden_compra_items where id = (it->>'id')::uuid and orden_id = p_orden for update;
+    if not found then raise exception 'Ítem inválido'; end if;
+    v_costo := coalesce((it->>'costo_unitario')::numeric, oi.costo_unitario);
+
+    insert into stock_movimientos (empresa_id, tipo, material_id, deposito_id, cantidad, costo_unitario,
+                                   referencia_tipo, referencia_id)
+    values (v.empresa_id, 'ingreso', oi.material_id, v.deposito_id, v_cant, v_costo, 'recepcion', v_rec);
+
+    update orden_compra_items set cantidad_recibida = cantidad_recibida + v_cant where id = oi.id;
+    -- el costo unitario del catálogo se actualiza con cada compra recibida
+    update materiales set costo_unitario = v_costo where id = oi.material_id;
+  end loop;
+
+  select coalesce(sum(cantidad - cantidad_recibida), 0) into v_pend from orden_compra_items where orden_id = p_orden;
+  update ordenes_compra set estado = case when v_pend <= 0 then 'recibida' else 'parcial' end where id = p_orden;
+  return v_rec;
+end $$;
+grant execute on function public.recibir_orden_compra(uuid, jsonb, text, date) to authenticated;
+
+-- Contratado vs entregado (mes calendario)
+create or replace function public.contratado_vs_entregado(p_sitio uuid, p_mes date default current_date)
+returns table (material_id uuid, material text, unidad text, contratado numeric, entregado numeric, porcentaje numeric)
+language sql stable security definer set search_path = public as $$
+  select m.id, m.nombre, m.unidad, sc.cantidad_mensual,
+         coalesce((select sum(sm.cantidad) from stock_movimientos sm
+                    where sm.sitio_id = p_sitio and sm.material_id = m.id and sm.tipo = 'consumo'
+                      and sm.created_at >= date_trunc('month', p_mes)
+                      and sm.created_at <  date_trunc('month', p_mes) + interval '1 month'), 0),
+         case when sc.cantidad_mensual > 0 then round(100 * coalesce((select sum(sm.cantidad) from stock_movimientos sm
+                    where sm.sitio_id = p_sitio and sm.material_id = m.id and sm.tipo = 'consumo'
+                      and sm.created_at >= date_trunc('month', p_mes)
+                      and sm.created_at <  date_trunc('month', p_mes) + interval '1 month'), 0) / sc.cantidad_mensual, 1) end
+    from sitio_contratado sc join materiales m on m.id = sc.material_id
+   where sc.sitio_id = p_sitio and sc.empresa_id = auth_empresa_id()
+   order by m.nombre
+$$;
+grant execute on function public.contratado_vs_entregado(uuid, date) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- RLS
+-- ---------------------------------------------------------------------
+select public._policies('materiales',
+  array['stock.ver','catalogo.gestionar','pedidos.ver','pedidos.aprobar','compras.gestionar','reportes.ver','pedidos.crear','clientes.gestionar'],
+  array['catalogo.gestionar']);
+select public._policies('depositos', array['stock.ver','pedidos.entregar','compras.gestionar','stock.mover'], array['catalogo.gestionar']);
+select public._policies('stock_existencias', array['stock.ver','pedidos.aprobar','pedidos.entregar','compras.gestionar','panel.ver'], null);
+select public._policies('stock_movimientos', array['stock.ver','reportes.ver'], array['stock.mover']);
+select public._policies('pedidos', array['pedidos.ver','pedidos.aprobar','pedidos.entregar','panel.ver'], null, 'sitio_id');
+select public._policies('pedido_items', array['pedidos.ver','pedidos.aprobar','pedidos.entregar','panel.ver'], null);
+select public._policies('entregas', array['pedidos.ver','pedidos.entregar','stock.ver'], null);
+select public._policies('entrega_items', array['pedidos.ver','pedidos.entregar','stock.ver'], null);
+select public._policies('sitio_contratado', array['clientes.gestionar','stock.ver','pedidos.ver','reportes.ver'], array['clientes.gestionar']);
+select public._policies('proveedores', array['compras.gestionar','stock.ver'], array['compras.gestionar']);
+select public._policies('ordenes_compra', array['compras.gestionar','stock.ver'], array['compras.gestionar']);
+select public._policies('orden_compra_items', array['compras.gestionar','stock.ver'], array['compras.gestionar']);
+select public._policies('recepciones', array['compras.gestionar','stock.ver'], null);
+
+-- Campo: catálogo activo y sus propios pedidos
+create policy materiales_campo on public.materiales for select to authenticated
+  using (empresa_id = auth_empresa_id() and activo and tiene_permiso('pedidos.crear'));
+create policy pedidos_propios on public.pedidos for select to authenticated
+  using (creado_por = auth.uid());
+create policy pedido_items_propios on public.pedido_items for select to authenticated
+  using (exists (select 1 from pedidos p where p.id = pedido_id and p.creado_por = auth.uid()));
+create policy pedidos_cancelar_propio on public.pedidos for update to authenticated
+  using (creado_por = auth.uid() and estado = 'pendiente')
+  with check (creado_por = auth.uid() and estado in ('pendiente','cancelado'));
+
+
+-- #####################################################################
+-- 0006_calidad.sql
+-- #####################################################################
+-- =====================================================================
+-- Jornix · 0006 · Calidad: checklists, recorridos de supervisión, reclamos por QR
+-- =====================================================================
+
+create table public.checklist_plantillas (
+  id          uuid primary key default gen_random_uuid(),
+  empresa_id  uuid not null references public.empresas(id) on delete cascade,
+  sitio_id    uuid references public.sitios(id) on delete cascade,  -- null = general
+  nombre      text not null,
+  tipo        text not null default 'checklist' check (tipo in ('checklist','recorrido')),
+  activo      boolean not null default true,
+  created_at  timestamptz not null default now()
+);
+
+create table public.checklist_tareas (
+  id             uuid primary key default gen_random_uuid(),
+  empresa_id     uuid not null references public.empresas(id) on delete cascade,
+  plantilla_id   uuid not null references public.checklist_plantillas(id) on delete cascade,
+  area           text not null default 'General',
+  descripcion    text not null,
+  requiere_foto  boolean not null default false,
+  orden          integer not null default 0
+);
+
+create table public.checklist_ejecuciones (
+  id            uuid primary key default gen_random_uuid(),
+  empresa_id    uuid not null references public.empresas(id) on delete cascade,
+  plantilla_id  uuid not null references public.checklist_plantillas(id),
+  sitio_id      uuid not null references public.sitios(id),
+  empleado_id   uuid references public.empleados(id),
+  turno_id      uuid references public.turnos(id) on delete set null,
+  completada_en timestamptz not null default now(),
+  id_local      text,
+  created_at    timestamptz not null default now()
+);
+create unique index on public.checklist_ejecuciones (empresa_id, id_local) where id_local is not null;
+
+create table public.checklist_respuestas (
+  id            uuid primary key default gen_random_uuid(),
+  empresa_id    uuid not null references public.empresas(id) on delete cascade,
+  ejecucion_id  uuid not null references public.checklist_ejecuciones(id) on delete cascade,
+  tarea_id      uuid not null references public.checklist_tareas(id),
+  hecho         boolean not null,
+  foto_path     text,
+  observacion   text
+);
+
+-- p_respuestas: [{"tarea_id": uuid, "hecho": true, "foto_path": "...", "observacion": "..."}]
+-- No se puede cerrar con tareas o fotos pendientes.
+create or replace function public.registrar_checklist(p_plantilla uuid, p_sitio uuid, p_respuestas jsonb,
+  p_id_local text default null) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v_id uuid; v_emp uuid := auth_empresa_id(); t checklist_tareas; r jsonb; v_turno uuid;
+begin
+  perform exigir_permiso('checklists.ejecutar');
+  if p_id_local is not null then
+    select id into v_id from checklist_ejecuciones where empresa_id = v_emp and id_local = p_id_local;
+    if found then return v_id; end if;
+  end if;
+  if not exists (select 1 from checklist_plantillas where id = p_plantilla and empresa_id = v_emp and activo) then
+    raise exception 'Plantilla inválida';
+  end if;
+
+  for t in select * from checklist_tareas where plantilla_id = p_plantilla loop
+    r := null;
+    select x into r from jsonb_array_elements(p_respuestas) x where (x->>'tarea_id')::uuid = t.id limit 1;
+    if r is null or not coalesce((r->>'hecho')::boolean, false) then
+      raise exception 'Tarea pendiente: %', t.descripcion;
+    end if;
+    if t.requiere_foto and coalesce(r->>'foto_path','') = '' then
+      raise exception 'Falta la foto de: %', t.descripcion;
+    end if;
+  end loop;
+
+  select id into v_turno from turnos
+   where empleado_id = auth_empleado_id() and sitio_id = p_sitio
+     and now() between inicio - interval '2 hours' and fin + interval '4 hours'
+   order by inicio desc limit 1;
+
+  insert into checklist_ejecuciones (empresa_id, plantilla_id, sitio_id, empleado_id, turno_id, id_local)
+  values (v_emp, p_plantilla, p_sitio, auth_empleado_id(), v_turno, p_id_local) returning id into v_id;
+
+  insert into checklist_respuestas (empresa_id, ejecucion_id, tarea_id, hecho, foto_path, observacion)
+  select v_emp, v_id, (x->>'tarea_id')::uuid, coalesce((x->>'hecho')::boolean,false), x->>'foto_path', x->>'observacion'
+    from jsonb_array_elements(p_respuestas) x
+   where exists (select 1 from checklist_tareas ct where ct.id = (x->>'tarea_id')::uuid and ct.plantilla_id = p_plantilla);
+  return v_id;
+end $$;
+grant execute on function public.registrar_checklist(uuid, uuid, jsonb, text) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- Recorridos de supervisión
+-- ---------------------------------------------------------------------
+create table public.recorridos (
+  id                uuid primary key default gen_random_uuid(),
+  empresa_id        uuid not null references public.empresas(id) on delete cascade,
+  numero            integer,
+  sitio_id          uuid not null references public.sitios(id),
+  supervisor_id     uuid references public.perfiles(id) default auth.uid(),
+  plantilla_id      uuid references public.checklist_plantillas(id),
+  estado            text not null default 'abierto' check (estado in ('abierto','cerrado')),
+  cumplimiento_pct  numeric(5,1),
+  observaciones     text,
+  firmante_nombre   text,
+  firma_path        text,
+  cerrado_en        timestamptz,
+  created_at        timestamptz not null default now(),
+  unique (empresa_id, numero)
+);
+
+create table public.recorrido_puntos (
+  id            uuid primary key default gen_random_uuid(),
+  empresa_id    uuid not null references public.empresas(id) on delete cascade,
+  recorrido_id  uuid not null references public.recorridos(id) on delete cascade,
+  orden         integer not null default 0,
+  area          text,
+  descripcion   text not null,
+  cumple        boolean,
+  observacion   text,
+  foto_path     text
+);
+
+create trigger trg_recorridos_numero before insert on public.recorridos for each row execute function public.set_numero('recorrido');
+
+create or replace function public.recorrido_congelado() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare v_estado text;
+begin
+  if tg_table_name = 'recorridos' then
+    if old.estado = 'cerrado' then raise exception 'Recorrido cerrado: no se modifica' using errcode = '42501'; end if;
+    return coalesce(new, old);
+  end if;
+  select estado into v_estado from recorridos where id = coalesce(new.recorrido_id, old.recorrido_id);
+  if v_estado = 'cerrado' then raise exception 'Recorrido cerrado: no se modifica' using errcode = '42501'; end if;
+  return coalesce(new, old);
+end $$;
+create trigger trg_recorridos_congelado before update or delete on public.recorridos
+  for each row execute function public.recorrido_congelado();
+create trigger trg_recorrido_puntos_congelado before insert or update or delete on public.recorrido_puntos
+  for each row execute function public.recorrido_congelado();
+
+create or replace function public.cerrar_recorrido(p_id uuid, p_firmante text, p_firma_path text) returns numeric
+language plpgsql security definer set search_path = public as $$
+declare v recorridos; v_total int; v_ok int; v_pct numeric;
+begin
+  perform exigir_permiso('recorridos.gestionar');
+  select * into v from recorridos where id = p_id and empresa_id = auth_empresa_id() for update;
+  if not found then raise exception 'Recorrido inexistente'; end if;
+  if v.estado = 'cerrado' then raise exception 'Ya está cerrado'; end if;
+  if coalesce(trim(p_firmante),'') = '' or p_firma_path is null then
+    raise exception 'El cierre requiere nombre y firma del cliente';
+  end if;
+  select count(*), count(*) filter (where cumple) into v_total, v_ok
+    from recorrido_puntos where recorrido_id = p_id and cumple is not null;
+  if v_total = 0 then raise exception 'No hay puntos evaluados'; end if;
+  if exists (select 1 from recorrido_puntos where recorrido_id = p_id and cumple is null) then
+    raise exception 'Hay puntos sin evaluar';
+  end if;
+  v_pct := round(100.0 * v_ok / v_total, 1);
+  update recorridos set estado = 'cerrado', cumplimiento_pct = v_pct, firmante_nombre = p_firmante,
+                        firma_path = p_firma_path, cerrado_en = now()
+   where id = p_id;
+  return v_pct;
+end $$;
+grant execute on function public.cerrar_recorrido(uuid, text, text) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- Reclamos (QR público y portal de cliente)
+-- ---------------------------------------------------------------------
+create table public.reclamos (
+  id                    uuid primary key default gen_random_uuid(),
+  empresa_id            uuid not null references public.empresas(id) on delete cascade,
+  numero                integer,
+  sitio_id              uuid not null references public.sitios(id),
+  cliente_id            uuid references public.clientes(id),
+  origen                text not null default 'qr' check (origen in ('qr','portal','panel')),
+  descripcion           text not null,
+  ubicacion             text,
+  urgencia              text not null default 'media' check (urgencia in ('baja','media','alta')),
+  foto_path             text,
+  contacto_nombre       text,
+  contacto_telefono     text,
+  estado                text not null default 'abierto' check (estado in ('abierto','en_proceso','resuelto','fuera_alcance')),
+  responsable_id        uuid references public.perfiles(id),
+  respuesta             text,
+  primera_respuesta_en  timestamptz,
+  resuelto_en           timestamptz,
+  created_at            timestamptz not null default now(),
+  updated_at            timestamptz not null default now(),
+  unique (empresa_id, numero)
+);
+create index on public.reclamos (empresa_id, estado);
+create index on public.reclamos (sitio_id, created_at desc);
+
+create trigger trg_reclamos_numero before insert on public.reclamos for each row execute function public.set_numero('reclamo');
+create trigger trg_reclamos_upd before update on public.reclamos for each row execute function public.set_updated_at();
+create trigger aud_reclamos after insert or update on public.reclamos for each row execute function public.auditar('reclamos');
+create trigger aud_recorridos after insert or update on public.recorridos for each row execute function public.auditar('recorridos');
+create trigger aud_plantillas after insert or update or delete on public.checklist_plantillas for each row execute function public.auditar('checklists');
+
+-- Dos relojes: primera respuesta y solución
+create or replace function public.reclamo_relojes() returns trigger
+language plpgsql as $$
+begin
+  if new.primera_respuesta_en is null and (
+       new.estado <> old.estado or new.respuesta is distinct from old.respuesta
+       or new.responsable_id is distinct from old.responsable_id) then
+    new.primera_respuesta_en := now();
+  end if;
+  if new.estado = 'resuelto' and old.estado <> 'resuelto' then
+    new.resuelto_en := now();
+  elsif new.estado <> 'resuelto' then
+    new.resuelto_en := null;
+  end if;
+  return new;
+end $$;
+create trigger trg_reclamo_relojes before update on public.reclamos for each row execute function public.reclamo_relojes();
+
+create or replace function public.notificar_reclamo() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform notificar(new.empresa_id, 'reclamos.gestionar', 'reclamo',
+    'Reclamo #' || new.numero || ' · ' || (select nombre from sitios where id = new.sitio_id),
+    left(new.descripcion, 140) || ' (urgencia ' || new.urgencia || ')', '/panel/reclamos');
+  return new;
+end $$;
+create trigger trg_notificar_reclamo after insert on public.reclamos for each row execute function public.notificar_reclamo();
+
+-- Datos públicos mínimos del sitio para el formulario QR
+create or replace function public.sitio_por_qr(p_token text)
+returns table (sitio text, empresa text)
+language sql stable security definer set search_path = public as $$
+  select s.nombre, e.nombre from sitios s join empresas e on e.id = s.empresa_id
+   where s.qr_token = p_token and s.activo and e.activa
+$$;
+grant execute on function public.sitio_por_qr(text) to anon, authenticated;
+
+-- Alta pública con límite anti-abuso por sitio
+create or replace function public.crear_reclamo_publico(p_token text, p_descripcion text, p_ubicacion text,
+  p_urgencia text, p_foto_path text default null, p_contacto_nombre text default null,
+  p_contacto_telefono text default null) returns integer
+language plpgsql security definer set search_path = public as $$
+declare s sitios; v_num integer; v_recientes int;
+begin
+  select * into s from sitios where qr_token = p_token and activo;
+  if not found then raise exception 'Código QR inválido'; end if;
+  if coalesce(length(trim(p_descripcion)),0) < 5 then raise exception 'Describa qué pasó'; end if;
+  if length(p_descripcion) > 2000 then raise exception 'Descripción demasiado larga'; end if;
+
+  select count(*) into v_recientes from reclamos
+   where sitio_id = s.id and origen = 'qr' and created_at > now() - interval '1 hour';
+  if v_recientes >= s.reclamos_limite_hora then
+    raise exception 'Se alcanzó el límite de reclamos de este sitio. Intente más tarde.';
+  end if;
+
+  insert into reclamos (empresa_id, sitio_id, cliente_id, origen, descripcion, ubicacion, urgencia,
+                        foto_path, contacto_nombre, contacto_telefono)
+  values (s.empresa_id, s.id, s.cliente_id, 'qr', trim(p_descripcion), p_ubicacion,
+          case when p_urgencia in ('baja','media','alta') then p_urgencia else 'media' end,
+          p_foto_path, p_contacto_nombre, p_contacto_telefono)
+  returning numero into v_num;
+  return v_num;
+end $$;
+grant execute on function public.crear_reclamo_publico(text, text, text, text, text, text, text) to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- RLS
+-- ---------------------------------------------------------------------
+select public._policies('checklist_plantillas', array['checklists.gestionar','checklists.ejecutar','recorridos.gestionar'], array['checklists.gestionar']);
+select public._policies('checklist_tareas', array['checklists.gestionar','checklists.ejecutar','recorridos.gestionar'], array['checklists.gestionar']);
+select public._policies('checklist_ejecuciones', array['checklists.gestionar','reportes.ver','panel.ver'], null, 'sitio_id');
+select public._policies('checklist_respuestas', array['checklists.gestionar','reportes.ver'], null);
+select public._policies('recorridos', array['recorridos.gestionar','reportes.ver','panel.ver'], array['recorridos.gestionar'], 'sitio_id');
+select public._policies('recorrido_puntos', array['recorridos.gestionar','reportes.ver'], array['recorridos.gestionar']);
+select public._policies('reclamos', array['reclamos.ver','reclamos.gestionar','panel.ver','reportes.ver'], array['reclamos.gestionar'], 'sitio_id');
+
+-- Campo: sus ejecuciones
+create policy ejecuciones_propias on public.checklist_ejecuciones for select to authenticated
+  using (empleado_id = auth_empleado_id());
+-- Portal: el cliente ve sólo sus reclamos (y puede cargar desde el portal)
+create policy reclamos_portal_leer on public.reclamos for select to authenticated
+  using (cliente_id is not null and cliente_id = auth_cliente_id());
+create policy reclamos_portal_crear on public.reclamos for insert to authenticated
+  with check (cliente_id = auth_cliente_id() and empresa_id = auth_empresa_id() and origen = 'portal'
+              and exists (select 1 from sitios s where s.id = sitio_id and s.cliente_id = auth_cliente_id()));
+
+
+-- #####################################################################
+-- 0007_comercial.sql
+-- #####################################################################
+-- =====================================================================
+-- Jornix · 0007 · Comercial: cotizador (parámetros versionados), cotizaciones, prospectos
+-- =====================================================================
+
+create table public.cotizador_parametros (
+  id          uuid primary key default gen_random_uuid(),
+  empresa_id  uuid not null references public.empresas(id) on delete cascade,
+  version     integer not null,
+  valores     jsonb not null,
+  creado_por  uuid references public.perfiles(id) default auth.uid(),
+  created_at  timestamptz not null default now(),
+  unique (empresa_id, version)
+);
+-- Cambiar parámetros = versión nueva. Las versiones no se editan.
+create trigger trg_cot_param_inmutable before update or delete on public.cotizador_parametros
+  for each row execute function public.bloquear_modificacion();
+
+create or replace function public.set_version_parametros() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  select coalesce(max(version), 0) + 1 into new.version from cotizador_parametros where empresa_id = new.empresa_id;
+  return new;
+end $$;
+create trigger trg_cot_param_version before insert on public.cotizador_parametros
+  for each row execute function public.set_version_parametros();
+
+create table public.prospectos (
+  id               uuid primary key default gen_random_uuid(),
+  empresa_id       uuid not null references public.empresas(id) on delete cascade,
+  nombre           text not null,
+  contacto         text,
+  email            text,
+  telefono         text,
+  rubro            text,
+  etapa            text not null default 'nuevo'
+                   check (etapa in ('nuevo','contactado','visita','propuesta','negociacion','ganado','perdido')),
+  valor_estimado   numeric(16,2),
+  proxima_accion   text,
+  proxima_fecha    date,
+  notas            text,
+  responsable_id   uuid references public.perfiles(id) default auth.uid(),
+  cliente_id       uuid references public.clientes(id),
+  created_at       timestamptz not null default now(),
+  updated_at       timestamptz not null default now()
+);
+
+create table public.cotizaciones (
+  id                uuid primary key default gen_random_uuid(),
+  empresa_id        uuid not null references public.empresas(id) on delete cascade,
+  numero            integer,
+  prospecto_id      uuid references public.prospectos(id) on delete set null,
+  cliente_id        uuid references public.clientes(id) on delete set null,
+  destinatario      text not null,
+  descripcion       text,
+  datos             jsonb not null,      -- entrada del cotizador
+  parametros_id     uuid not null references public.cotizador_parametros(id),
+  resultado         jsonb not null,      -- desglose calculado
+  total_mensual     numeric(16,2) not null,
+  validez_dias      integer not null default 15,
+  estado            text not null default 'borrador' check (estado in ('borrador','enviada','aceptada','rechazada')),
+  creado_por        uuid references public.perfiles(id) default auth.uid(),
+  created_at        timestamptz not null default now(),
+  updated_at        timestamptz not null default now(),
+  unique (empresa_id, numero)
+);
+
+create trigger trg_cotizaciones_numero before insert on public.cotizaciones for each row execute function public.set_numero('cotizacion');
+create trigger trg_cotizaciones_upd before update on public.cotizaciones for each row execute function public.set_updated_at();
+create trigger trg_prospectos_upd before update on public.prospectos for each row execute function public.set_updated_at();
+create trigger aud_cotizaciones after insert or update or delete on public.cotizaciones for each row execute function public.auditar('comercial');
+create trigger aud_prospectos after insert or update or delete on public.prospectos for each row execute function public.auditar('comercial');
+create trigger aud_cot_param after insert on public.cotizador_parametros for each row execute function public.auditar('comercial');
+
+-- El prospecto ganado se convierte en cliente
+create or replace function public.convertir_prospecto(p_id uuid) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v prospectos; v_cli uuid;
+begin
+  perform exigir_permiso('prospectos.gestionar');
+  select * into v from prospectos where id = p_id and empresa_id = auth_empresa_id() for update;
+  if not found then raise exception 'Prospecto inexistente'; end if;
+  if v.cliente_id is not null then return v.cliente_id; end if;
+  insert into clientes (empresa_id, nombre, contacto, email, telefono, notas)
+  values (v.empresa_id, v.nombre, v.contacto, v.email, v.telefono, v.notas) returning id into v_cli;
+  update prospectos set etapa = 'ganado', cliente_id = v_cli where id = p_id;
+  update cotizaciones set cliente_id = v_cli where prospecto_id = p_id;
+  return v_cli;
+end $$;
+grant execute on function public.convertir_prospecto(uuid) to authenticated;
+
+select public._policies('cotizador_parametros', array['cotizador.usar','configuracion.gestionar'], array['cotizador.usar']);
+select public._policies('cotizaciones', array['cotizador.usar','prospectos.gestionar','reportes.ver'], array['cotizador.usar']);
+select public._policies('prospectos', array['prospectos.gestionar','cotizador.usar','reportes.ver'], array['prospectos.gestionar']);
+
+
+-- #####################################################################
+-- 0008_sistema.sql
+-- #####################################################################
+-- =====================================================================
+-- Jornix · 0008 · Sistema: alta de empresa con roles de fábrica, storage, realtime, cron
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- Roles por defecto (9). Espejo de lib/domain/permisos.ts → ROLES_POR_DEFECTO
+-- ---------------------------------------------------------------------
+create or replace function public.crear_roles_por_defecto(p_empresa uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare
+  r record;
+  v_rol uuid;
+begin
+  for r in select * from (values
+    ('direccion', 'Dirección', 'panel', 'empresa', null::text[]),
+    ('operaciones', 'Operaciones', 'panel', 'empresa', array[
+      'panel.ver','mapa.ver','asistencia.ver','asistencia.corregir','turnos.ver','turnos.gestionar',
+      'ausencias.ver','cobertura.asignar','licencias.aprobar','horas.ver','personal.ver',
+      'pedidos.ver','pedidos.aprobar','stock.ver','checklists.gestionar','recorridos.gestionar',
+      'reclamos.ver','reclamos.gestionar','reportes.ver']),
+    ('administracion', 'Administración / RRHH', 'panel', 'empresa', array[
+      'panel.ver','personal.ver','personal.gestionar','asistencia.ver','asistencia.corregir','horas.ver',
+      'prenomina.ver','prenomina.generar','prenomina.validar','ausencias.ver','licencias.aprobar',
+      'turnos.ver','compras.gestionar','stock.ver','reportes.ver']),
+    ('deposito', 'Depósito / Pañol', 'panel', 'empresa', array[
+      'panel.ver','catalogo.gestionar','stock.ver','stock.mover','pedidos.ver','pedidos.aprobar',
+      'pedidos.entregar','compras.gestionar']),
+    ('comercial', 'Comercial', 'panel', 'empresa', array[
+      'panel.ver','clientes.gestionar','cotizador.usar','prospectos.gestionar','reportes.ver','reclamos.ver']),
+    ('supervisor', 'Supervisor', 'campo', 'zona', array[
+      'fichaje.marcar','turnos.ver','ausencias.ver','cobertura.asignar','asistencia.ver',
+      'pedidos.crear','pedidos.ver','pedidos.aprobar','recorridos.gestionar','checklists.ejecutar',
+      'licencias.solicitar','reclamos.ver']),
+    ('encargado', 'Encargado', 'campo', 'propio', array[
+      'fichaje.marcar','checklists.ejecutar','pedidos.crear','licencias.solicitar']),
+    ('operario', 'Operario', 'campo', 'propio', array[
+      'fichaje.marcar','checklists.ejecutar','pedidos.crear','licencias.solicitar']),
+    ('cliente', 'Cliente', 'portal', 'propio', array['reclamos.ver'])
+  ) as t(clave, nombre, superficie, alcance, perms)
+  loop
+    insert into roles (empresa_id, clave, nombre, superficie, alcance, sistema)
+    values (p_empresa, r.clave, r.nombre, r.superficie, r.alcance, true)
+    on conflict (empresa_id, clave) do update set nombre = excluded.nombre
+    returning id into v_rol;
+
+    insert into rol_permisos (rol_id, permiso)
+    select v_rol, p.clave from permisos p
+     where r.perms is null or p.clave = any(r.perms)
+    on conflict do nothing;
+  end loop;
+end $$;
+revoke all on function public.crear_roles_por_defecto(uuid) from public, anon, authenticated;
+
+-- Alta de una empresa nueva con su usuario de Dirección (lo usa scripts/bootstrap.mjs con service role)
+create or replace function public.crear_empresa(p_nombre text, p_user_id uuid, p_nombre_usuario text, p_email text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare v_emp uuid; v_rol uuid;
+begin
+  insert into empresas (nombre) values (p_nombre) returning id into v_emp;
+  perform crear_roles_por_defecto(v_emp);
+  select id into v_rol from roles where empresa_id = v_emp and clave = 'direccion';
+  insert into perfiles (id, empresa_id, rol_id, nombre, email) values (p_user_id, v_emp, v_rol, p_nombre_usuario, p_email);
+  insert into zonas (empresa_id, nombre) values (v_emp, 'General');
+  insert into depositos (empresa_id, nombre, tipo) values (v_emp, 'Depósito central', 'central');
+  insert into cotizador_parametros (empresa_id, valores, creado_por) values (v_emp, '{
+    "salario_hora": 4000, "cargas_sociales_pct": 27, "aguinaldo_vacaciones_pct": 13.5,
+    "art_seguros_pct": 8, "adicional_nocturno_pct": 20, "adicional_finde_pct": 50,
+    "uniforme_persona_mes": 25000, "transporte_dia": 3000, "supervision_pct": 6,
+    "estructura_pct": 10, "margen_pct": 20, "iva_pct": 21 }'::jsonb, p_user_id);
+  return v_emp;
+end $$;
+revoke all on function public.crear_empresa(text, uuid, text, text) from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- Avisos de documentación por vencer (30, 7 y 0 días)
+-- ---------------------------------------------------------------------
+create or replace function public.avisar_documentos() returns integer
+language plpgsql security definer set search_path = public as $$
+declare d record; n int := 0;
+begin
+  for d in
+    select doc.*, e.nombre || ' ' || e.apellido as persona, (doc.vence_el - current_date) as dias
+      from empleado_documentos doc join empleados e on e.id = doc.empleado_id
+     where doc.vence_el - current_date in (30, 7, 0) and e.estado <> 'baja'
+  loop
+    perform notificar(d.empresa_id, 'personal.ver', 'documento',
+      case when d.dias = 0 then 'Vence hoy: ' else 'Vence en ' || d.dias || ' días: ' end || d.tipo,
+      d.persona, '/panel/personal/' || d.empleado_id);
+    n := n + 1;
+  end loop;
+  return n;
+end $$;
+revoke all on function public.avisar_documentos() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- Storage: bucket privado por empresa ({empresa_id}/...), URLs firmadas de 1 h
+-- ---------------------------------------------------------------------
+insert into storage.buckets (id, name, public, file_size_limit)
+values ('evidencias', 'evidencias', false, 10485760)
+on conflict (id) do nothing;
+
+create policy evidencias_leer on storage.objects for select to authenticated
+  using (bucket_id = 'evidencias' and (storage.foldername(name))[1] = auth_empresa_id()::text);
+create policy evidencias_subir on storage.objects for insert to authenticated
+  with check (bucket_id = 'evidencias' and (storage.foldername(name))[1] = auth_empresa_id()::text);
+
+-- ---------------------------------------------------------------------
+-- Realtime (panel en vivo)
+-- ---------------------------------------------------------------------
+do $$
+begin
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    alter publication supabase_realtime add table public.fichajes, public.faltas, public.pedidos,
+      public.reclamos, public.notificaciones, public.turnos;
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Tareas programadas (pg_cron). Requiere habilitar la extensión en el dashboard.
+-- ---------------------------------------------------------------------
+do $$
+begin
+  if exists (select 1 from pg_available_extensions where name = 'pg_cron') then
+    create extension if not exists pg_cron;
+    perform cron.schedule('jornix-detectar-faltas', '*/5 * * * *', 'select public.detectar_faltas()');
+    perform cron.schedule('jornix-avisar-documentos', '0 11 * * *', 'select public.avisar_documentos()');
+  end if;
+exception when others then
+  raise notice 'pg_cron no disponible: %', sqlerrm;
+end $$;
+
+
+-- #####################################################################
+-- 0009_permisos.sql
+-- #####################################################################
+-- =====================================================================
+-- Jornix · 0009 · Catálogo de permisos (37). Espejo de lib/domain/permisos.ts
+-- Debe ejecutarse antes de crear empresas (crear_roles_por_defecto los asigna).
+-- =====================================================================
+insert into public.permisos (clave, modulo, descripcion) values
+  ('panel.ver', 'panel', 'Ver el panel de dirección'),
+  ('mapa.ver', 'panel', 'Ver el mapa en vivo'),
+  ('fichaje.marcar', 'asistencia', 'Fichar entrada, salida y pausas'),
+  ('asistencia.ver', 'asistencia', 'Ver asistencia y fichajes'),
+  ('asistencia.corregir', 'asistencia', 'Corregir fichajes con motivo'),
+  ('turnos.ver', 'turnos', 'Ver turnos'),
+  ('turnos.gestionar', 'turnos', 'Crear y modificar turnos'),
+  ('ausencias.ver', 'ausencias', 'Ver faltas y licencias'),
+  ('cobertura.asignar', 'ausencias', 'Asignar cubrefaltas'),
+  ('licencias.solicitar', 'ausencias', 'Solicitar licencias'),
+  ('licencias.aprobar', 'ausencias', 'Aprobar o rechazar licencias'),
+  ('horas.ver', 'horas', 'Ver horas trabajadas'),
+  ('prenomina.ver', 'prenomina', 'Ver prenóminas'),
+  ('prenomina.generar', 'prenomina', 'Generar y ajustar prenóminas'),
+  ('prenomina.validar', 'prenomina', 'Validar (congelar) prenóminas'),
+  ('personal.ver', 'personal', 'Ver legajos'),
+  ('personal.gestionar', 'personal', 'Alta y edición de personal'),
+  ('pedidos.crear', 'pedidos', 'Pedir materiales'),
+  ('pedidos.ver', 'pedidos', 'Ver pedidos'),
+  ('pedidos.aprobar', 'pedidos', 'Aprobar o rechazar pedidos'),
+  ('pedidos.entregar', 'pedidos', 'Entregar pedidos con remito'),
+  ('stock.ver', 'stock', 'Ver stock y depósitos'),
+  ('stock.mover', 'stock', 'Registrar movimientos de stock'),
+  ('catalogo.gestionar', 'stock', 'Gestionar catálogo y depósitos'),
+  ('compras.gestionar', 'compras', 'Proveedores, órdenes y recepciones'),
+  ('checklists.ejecutar', 'calidad', 'Completar checklists'),
+  ('checklists.gestionar', 'calidad', 'Gestionar plantillas de checklist'),
+  ('recorridos.gestionar', 'calidad', 'Realizar recorridos de supervisión'),
+  ('reclamos.ver', 'calidad', 'Ver reclamos'),
+  ('reclamos.gestionar', 'calidad', 'Atender reclamos'),
+  ('clientes.gestionar', 'comercial', 'Clientes, sitios y geocercas'),
+  ('cotizador.usar', 'comercial', 'Cotizar y emitir propuestas'),
+  ('prospectos.gestionar', 'comercial', 'Gestionar prospectos (CRM)'),
+  ('reportes.ver', 'administracion', 'Ver y exportar reportes'),
+  ('usuarios.gestionar', 'administracion', 'Usuarios, roles y permisos'),
+  ('auditoria.ver', 'administracion', 'Ver la auditoría'),
+  ('configuracion.gestionar', 'administracion', 'Configuración de la empresa')
+on conflict (clave) do update set modulo = excluded.modulo, descripcion = excluded.descripcion;
+
+
+-- #####################################################################
+-- 0010_fix_rls_sitios.sql
+-- #####################################################################
+-- =====================================================================
+-- Jornix · 0010 · Corrige la recursión infinita en la RLS de sitios
+-- ---------------------------------------------------------------------
+-- El filtro por zona que arma _policies() consultaba public.sitios desde
+-- la propia política de sitios ("infinite recursion detected in policy for
+-- relation sitios"). Ahora la zona del sitio se lee con una función
+-- security definer, que no vuelve a pasar por la RLS.
+-- Se recrean las políticas de todas las tablas filtradas por sitio.
+-- =====================================================================
+
+create or replace function public.sitio_en_alcance(p_sitio uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select case auth_alcance()
+    when 'empresa' then true
+    when 'zona' then exists (
+      select 1 from sitios s join perfil_zonas pz on pz.zona_id = s.zona_id
+       where s.id = p_sitio and pz.perfil_id = auth.uid())
+    else false end
+$$;
+revoke all on function public.sitio_en_alcance(uuid) from public, anon;
+grant execute on function public.sitio_en_alcance(uuid) to authenticated;
+
+create or replace function public._policies(t text, leer text[], escribir text[], col_sitio text default null)
+returns void language plpgsql as $$
+declare v_scope text := '';
+begin
+  if col_sitio is not null then
+    v_scope := format(' and (auth_alcance() = ''empresa'' or sitio_en_alcance(%I.%I))', t, col_sitio);
+  end if;
+  execute format('alter table public.%I enable row level security', t);
+  execute format('drop policy if exists %I on public.%I', t || '_leer', t);
+  execute format('create policy %I on public.%I for select to authenticated using (empresa_id = auth_empresa_id() and tiene_algun_permiso(%L::text[])%s)',
+                 t || '_leer', t, leer, v_scope);
+  if escribir is not null then
+    execute format('drop policy if exists %I on public.%I', t || '_escribir', t);
+    execute format('create policy %I on public.%I for all to authenticated using (empresa_id = auth_empresa_id() and tiene_algun_permiso(%L::text[])%s) with check (empresa_id = auth_empresa_id() and tiene_algun_permiso(%L::text[]))',
+                   t || '_escribir', t, escribir, v_scope, escribir);
+  end if;
+end $$;
+revoke all on function public._policies(text, text[], text[], text) from public;
+
+-- Mismos permisos que en 0002–0006; sólo cambia el filtro por zona
+select public._policies('sitios',
+  array['clientes.gestionar','turnos.ver','asistencia.ver','mapa.ver','reclamos.ver','pedidos.ver','stock.ver','checklists.gestionar','recorridos.gestionar','reportes.ver','panel.ver'],
+  array['clientes.gestionar'], 'id');
+select public._policies('turnos',
+  array['turnos.ver','turnos.gestionar','asistencia.ver','ausencias.ver','mapa.ver','horas.ver','prenomina.ver','panel.ver','reportes.ver'],
+  array['turnos.gestionar'], 'sitio_id');
+select public._policies('fichajes',
+  array['asistencia.ver','mapa.ver','horas.ver','prenomina.ver','panel.ver','reportes.ver'],
+  null, 'sitio_id');
+select public._policies('faltas',
+  array['ausencias.ver','cobertura.asignar','panel.ver','prenomina.ver','reportes.ver'],
+  array['cobertura.asignar'], 'sitio_id');
+select public._policies('novedades',
+  array['asistencia.ver','panel.ver','recorridos.gestionar'],
+  array['asistencia.ver'], 'sitio_id');
+select public._policies('pedidos', array['pedidos.ver','pedidos.aprobar','pedidos.entregar','panel.ver'], null, 'sitio_id');
+select public._policies('checklist_ejecuciones', array['checklists.gestionar','reportes.ver','panel.ver'], null, 'sitio_id');
+select public._policies('recorridos', array['recorridos.gestionar','reportes.ver','panel.ver'], array['recorridos.gestionar'], 'sitio_id');
+select public._policies('reclamos', array['reclamos.ver','reclamos.gestionar','panel.ver','reportes.ver'], array['reclamos.gestionar'], 'sitio_id');
+
+
+-- =====================================================================
+-- Alta de la empresa y del usuario de Dirección (equivale a npm run bootstrap)
+-- Sólo si todavía no hay ninguna empresa.
+-- =====================================================================
+do $$
+declare
+  v_empresa text := current_setting('jornix.empresa');
+  v_nombre  text := current_setting('jornix.admin_nombre');
+  v_email   text := lower(trim(current_setting('jornix.admin_email')));
+  v_pass    text := current_setting('jornix.admin_password');
+  v_uid     uuid;
+begin
+  if exists (select 1 from public.empresas) then
+    raise notice 'Ya existe una empresa: no se crea otra ni otro usuario.';
+    return;
+  end if;
+  if v_pass = 'CAMBIAR-ESTA-CLAVE' or length(v_pass) < 8 then
+    raise exception 'Configurá jornix.admin_password (8 caracteres o más) al principio del archivo. No se aplicó nada.';
+  end if;
+  if v_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or v_email = 'admin@miempresa.com' then
+    raise exception 'Configurá jornix.admin_email con tu email real al principio del archivo. No se aplicó nada.';
+  end if;
+
+  select id into v_uid from auth.users where email = v_email;
+  if v_uid is null then
+    v_uid := gen_random_uuid();
+    insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+                            raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+                            confirmation_token, recovery_token, email_change_token_new, email_change)
+    values ('00000000-0000-0000-0000-000000000000', v_uid, 'authenticated', 'authenticated', v_email,
+            extensions.crypt(v_pass, extensions.gen_salt('bf')), now(),
+            '{"provider":"email","providers":["email"]}'::jsonb, jsonb_build_object('nombre', v_nombre),
+            now(), now(), '', '', '', '');
+    insert into auth.identities (id, user_id, provider_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+    values (gen_random_uuid(), v_uid, v_uid::text,
+            jsonb_build_object('sub', v_uid::text, 'email', v_email, 'email_verified', true),
+            'email', now(), now(), now());
+  end if;
+
+  perform public.crear_empresa(v_empresa, v_uid, v_nombre, v_email);
+  raise notice 'Empresa "%" creada. Ingresá en /login con %.', v_empresa, v_email;
+end $$;
+
+
+-- #####################################################################
+-- seed.sql (datos de demostración)
+-- #####################################################################
+-- =====================================================================
+-- Jornix · Datos de demostración
+-- ---------------------------------------------------------------------
+-- Requisitos: migraciones 0001–0009 aplicadas y la empresa creada con
+--   npm run bootstrap -- --empresa "..." --email ... --password ...
+--
+-- Uso: pegar este archivo completo en Supabase → SQL Editor → Run.
+--
+-- Carga los datos en la empresa más antigua. Para elegir otra, completar
+-- v_empresa_nombre más abajo. Si la empresa ya tiene los datos de demo
+-- (legajo D001), no hace nada: se puede correr más de una vez sin duplicar.
+--
+-- Todas las fechas son relativas al momento en que se ejecuta: turnos y
+-- fichajes de las últimas 2 semanas, turnos de la próxima semana, faltas,
+-- licencias, pedidos, stock, compras, checklists, recorridos, reclamos,
+-- prospectos y cotizaciones.
+--
+-- Los empleados NO tienen usuario de la app de campo: para probarla, en
+-- Panel → Personal → (empleado) → "Acceso a la app", asignar celular y PIN.
+-- Los clientes tampoco tienen usuario de portal: Panel → Clientes → (cliente).
+-- =====================================================================
+
+
+-- ---------------------------------------------------------------------
+-- Helpers temporales (pg_temp: desaparecen al cerrar la sesión)
+-- ---------------------------------------------------------------------
+
+-- Pseudoaleatorio determinístico 0..999 a partir de un texto
+create or replace function pg_temp.h(p text) returns int
+language sql immutable as $$ select (abs(hashtext(p)::bigint) % 1000)::int $$;
+
+create or replace function pg_temp.mat(p_emp uuid, p_codigo text) returns uuid
+language sql stable as $$ select id from public.materiales where empresa_id = p_emp and codigo = p_codigo $$;
+
+-- Fichaje con coordenadas cercanas al sitio (o a ~450 m si p_fuera)
+create or replace function pg_temp.fichar(p_emp uuid, p_empleado uuid, p_turno uuid, p_sitio uuid,
+  p_tipo text, p_hora timestamptz, p_fuera boolean default false) returns void
+language plpgsql as $$
+declare s record; v_h int := pg_temp.h(p_turno::text || p_tipo); v_lat double precision; v_lng double precision;
+begin
+  select lat, lng into s from public.sitios where id = p_sitio;
+  v_lat := s.lat + ((v_h % 21) - 10) * 0.00002;
+  v_lng := s.lng + (((v_h / 21) % 21) - 10) * 0.00002;
+  if p_fuera then v_lat := s.lat + 0.004; end if;
+  insert into public.fichajes (empresa_id, empleado_id, turno_id, sitio_id, tipo, hora, hora_servidor,
+                               lat, lng, precision_m, distancia_m, estado, motivos, created_at)
+  values (p_emp, p_empleado, p_turno, p_sitio, p_tipo, p_hora, p_hora, v_lat, v_lng, 6 + v_h % 20,
+          round(public.distancia_m(v_lat, v_lng, s.lat, s.lng)::numeric, 1),
+          case when p_fuera then 'observado' else 'valido' end,
+          case when p_fuera then array['fuera_geocerca'] else '{}'::text[] end, p_hora);
+end $$;
+
+create or replace function pg_temp.empleado(p_emp uuid, p_legajo text, p_nombre text, p_apellido text,
+  p_puesto text, p_zona uuid, p_modalidad text, p_valor_hora numeric, p_valor_jornal numeric,
+  p_sueldo numeric, p_cubrefaltas boolean, p_ingreso date) returns uuid
+language plpgsql as $$
+declare v_id uuid; v_dni text := (20000000 + pg_temp.h(p_legajo) * 23456)::text;
+begin
+  insert into public.empleados (empresa_id, legajo, nombre, apellido, dni, cuil, puesto, fecha_ingreso, zona_id,
+    telefono, email, modalidad, valor_hora, valor_jornal, sueldo_mensual, es_cubrefaltas)
+  values (p_emp, p_legajo, p_nombre, p_apellido, v_dni, '27-' || v_dni || '-4', p_puesto, p_ingreso, p_zona,
+    '11 5' || lpad((pg_temp.h(p_nombre) * 7919 % 10000000)::text, 7, '0'),
+    lower(translate(p_nombre, 'áéíóúñ', 'aeioun')) || '.' || lower(translate(p_apellido, 'áéíóúñ', 'aeioun')) || '@example.com',
+    p_modalidad, p_valor_hora, p_valor_jornal, p_sueldo, p_cubrefaltas)
+  returning id into v_id;
+  return v_id;
+end $$;
+
+-- ---------------------------------------------------------------------
+-- Carga
+-- ---------------------------------------------------------------------
+do $$
+declare
+  v_empresa_nombre text := null;   -- ← opcional: nombre exacto de la empresa destino
+  v_emp uuid; v_tz text; v_dir uuid; v_hoy date; v_param uuid;
+  z_gen uuid; z_centro uuid; z_norte uuid; z_gba uuid; z_sur uuid;
+  c1 uuid; c2 uuid; c3 uuid; c4 uuid;
+  s1 uuid; s2 uuid; s3 uuid; s4 uuid; s5 uuid; s6 uuid;
+  e01 uuid; e02 uuid; e03 uuid; e04 uuid; e05 uuid; e06 uuid; e07 uuid;
+  e08 uuid; e09 uuid; e10 uuid; e11 uuid; e12 uuid; e13 uuid;
+  dep_central uuid; dep_panol uuid;
+  pl_oficinas uuid; pl_clinica uuid; pl_recorrido uuid;
+  p record; d date; v_ini timestamptz; v_fin timestamptz; v_h int; v_t uuid; v_t2 uuid; v_ej uuid;
+  v_ent timestamptz; v_sal timestamptz; v_cubierta_pasada boolean := false; v_cubierta_futura boolean := false;
+  v_ped uuid; v_entrega uuid; v_oc uuid; v_rec uuid; v_rr uuid; v_pr1 uuid; v_pr2 uuid; v_pr6 uuid;
+  it record; n_turnos int; n_fichajes int;
+begin
+  if current_setting('jornix.cargar_demo', true) is distinct from 'si' then
+    raise notice 'Datos de demostración omitidos (jornix.cargar_demo <> si).';
+    return;
+  end if;
+  select id, zona_horaria into v_emp, v_tz from empresas
+   where v_empresa_nombre is null or nombre = v_empresa_nombre
+   order by created_at limit 1;
+  if v_emp is null then
+    raise exception 'No hay empresa destino. Corré primero: npm run bootstrap -- --empresa ... --email ... --password ...';
+  end if;
+  if exists (select 1 from empleados where empresa_id = v_emp and legajo = 'D001') then
+    raise notice 'La empresa ya tiene los datos de demostración (legajo D001). No se cargó nada.';
+    return;
+  end if;
+  v_hoy := (now() at time zone v_tz)::date;
+  select p2.id into v_dir from perfiles p2 join roles r on r.id = p2.rol_id
+   where p2.empresa_id = v_emp and r.clave = 'direccion' order by p2.created_at limit 1;
+
+  -- Empresa: datos de contacto si están vacíos
+  update empresas set cuit = coalesce(cuit, '30-70999888-1'), telefono = coalesce(telefono, '11 4000-1234'),
+         direccion = coalesce(direccion, 'Av. Corrientes 1500, CABA'), email = coalesce(email, 'contacto@example.com')
+   where id = v_emp;
+
+  -- ===================================================================
+  -- Zonas y feriados
+  -- ===================================================================
+  select id into z_gen from zonas where empresa_id = v_emp and nombre = 'General';
+  insert into zonas (empresa_id, nombre) values (v_emp, 'CABA Centro')  returning id into z_centro;
+  insert into zonas (empresa_id, nombre) values (v_emp, 'CABA Norte')   returning id into z_norte;
+  insert into zonas (empresa_id, nombre) values (v_emp, 'CABA Sur')     returning id into z_sur;
+  insert into zonas (empresa_id, nombre) values (v_emp, 'GBA Norte')    returning id into z_gba;
+
+  insert into feriados (empresa_id, fecha, nombre) values
+    (v_emp, '2026-11-23', 'Día de la Soberanía Nacional'),
+    (v_emp, '2026-12-08', 'Inmaculada Concepción de María'),
+    (v_emp, '2026-12-25', 'Navidad'),
+    (v_emp, '2027-01-01', 'Año Nuevo')
+  on conflict (empresa_id, fecha) do nothing;
+
+  -- ===================================================================
+  -- Clientes y sitios (todos ficticios; coordenadas en Buenos Aires)
+  -- ===================================================================
+  insert into clientes (empresa_id, nombre, cuit, contacto, email, telefono, direccion, notas) values
+    (v_emp, 'Consorcio Torre Alem 800', '30-71234567-8', 'Pablo Ríos', 'administracion@torrealem.example.com', '11 4312-5500', 'Av. Leandro N. Alem 800, CABA', 'Contrato anual. Facturación mensual por adelantado.')
+    returning id into c1;
+  insert into clientes (empresa_id, nombre, cuit, contacto, email, telefono, direccion, notas) values
+    (v_emp, 'Clínica San Martín', '30-69876543-2', 'Dra. Andrea Luna', 'compras@clinicasanmartin.example.com', '11 4821-9000', 'Av. Santa Fe 3800, CABA', 'Exige protocolo de limpieza hospitalaria y registro de residuos patogénicos.')
+    returning id into c2;
+  insert into clientes (empresa_id, nombre, cuit, contacto, email, telefono, direccion) values
+    (v_emp, 'Colegio Nuevo Horizonte', '30-65432198-7', 'Prof. Ricardo Vega', 'direccion@nuevohorizonte.example.com', '11 4783-2200', 'Av. Cabildo 2200, CABA')
+    returning id into c3;
+  insert into clientes (empresa_id, nombre, cuit, contacto, email, telefono, direccion) values
+    (v_emp, 'Logística Parque Sur S.A.', '30-71112223-4', 'Mariano Quiroga', 'operaciones@parquesur.example.com', '11 4911-7700', 'Av. Caseros 3000, CABA')
+    returning id into c4;
+
+  insert into sitios (empresa_id, cliente_id, zona_id, nombre, direccion, lat, lng, radio_m) values
+    (v_emp, c1, z_centro, 'Torre Alem — Oficinas', 'Av. Leandro N. Alem 800, CABA', -34.6013, -58.3727, 80) returning id into s1;
+  insert into sitios (empresa_id, cliente_id, zona_id, nombre, direccion, lat, lng, radio_m) values
+    (v_emp, c2, z_norte, 'Clínica San Martín — Palermo', 'Av. Santa Fe 3800, CABA', -34.5862, -58.4153, 120) returning id into s2;
+  insert into sitios (empresa_id, cliente_id, zona_id, nombre, direccion, lat, lng, radio_m) values
+    (v_emp, c3, z_norte, 'Colegio Nuevo Horizonte', 'Av. Cabildo 2200, CABA', -34.5605, -58.4570, 100) returning id into s3;
+  insert into sitios (empresa_id, cliente_id, zona_id, nombre, direccion, lat, lng, radio_m, poligono) values
+    (v_emp, c4, z_sur, 'Centro de distribución Parque Patricios', 'Av. Caseros 3000, CABA', -34.6362, -58.4010, 250,
+     '[[-34.6347,-58.4030],[-34.6347,-58.3990],[-34.6377,-58.3990],[-34.6377,-58.4030]]'::jsonb) returning id into s4;
+  insert into sitios (empresa_id, cliente_id, zona_id, nombre, direccion, lat, lng, radio_m) values
+    (v_emp, c2, z_gba, 'Clínica San Martín — Consultorios San Isidro', 'Av. Centenario 500, San Isidro', -34.4735, -58.5145, 100) returning id into s5;
+  insert into sitios (empresa_id, cliente_id, zona_id, nombre, direccion, lat, lng, radio_m) values
+    (v_emp, c1, z_centro, 'Torre Alem — Anexo Madero', 'Juana Manso 1100, CABA', -34.6122, -58.3628, 100) returning id into s6;
+
+  -- ===================================================================
+  -- Personal
+  -- ===================================================================
+  e01 := pg_temp.empleado(v_emp, 'D001', 'Lucía',    'Fernández', 'Operaria de limpieza',   z_centro, 'hora',    5000, 0,     0,       false, v_hoy - 900);
+  e02 := pg_temp.empleado(v_emp, 'D002', 'Martín',   'Acosta',    'Operario de limpieza',   z_centro, 'hora',    4800, 0,     0,       false, v_hoy - 400);
+  e03 := pg_temp.empleado(v_emp, 'D003', 'Carla',    'Benítez',   'Operaria de limpieza',   z_centro, 'hora',    4800, 0,     0,       false, v_hoy - 250);
+  e04 := pg_temp.empleado(v_emp, 'D004', 'Jorge',    'Romero',    'Operario hospitalario',  z_norte,  'hora',    5500, 0,     0,       false, v_hoy - 1500);
+  e05 := pg_temp.empleado(v_emp, 'D005', 'Rocío',    'Medina',    'Operaria hospitalaria',  z_norte,  'hora',    5500, 0,     0,       false, v_hoy - 700);
+  e06 := pg_temp.empleado(v_emp, 'D006', 'Nahuel',   'Castro',    'Operario nocturno',      z_norte,  'hora',    5500, 0,     0,       false, v_hoy - 320);
+  e07 := pg_temp.empleado(v_emp, 'D007', 'Valeria',  'Sosa',      'Operaria de limpieza',   z_norte,  'hora',    4800, 0,     0,       false, v_hoy - 180);
+  e08 := pg_temp.empleado(v_emp, 'D008', 'Diego',    'Herrera',   'Operario de depósito',   z_sur,    'jornal',  0,    42000, 0,       false, v_hoy - 600);
+  e09 := pg_temp.empleado(v_emp, 'D009', 'Paula',    'Giménez',   'Operaria de limpieza',   z_gba,    'hora',    4800, 0,     0,       false, v_hoy - 90);
+  e10 := pg_temp.empleado(v_emp, 'D010', 'Sergio',   'Molina',    'Supervisor de zona',     z_centro, 'mensual', 0,    0,     1450000, false, v_hoy - 2000);
+  e11 := pg_temp.empleado(v_emp, 'D011', 'Gabriela', 'Ruiz',      'Cubrefaltas',            z_gen,    'hora',    5200, 0,     0,       true,  v_hoy - 500);
+  e12 := pg_temp.empleado(v_emp, 'D012', 'Ramiro',   'Ortiz',     'Cubrefaltas',            z_gen,    'hora',    5200, 0,     0,       true,  v_hoy - 150);
+  e13 := pg_temp.empleado(v_emp, 'D013', 'Marta',    'Gómez',     'Encargada de sitio',     z_norte,  'mensual', 0,    0,     1180000, false, v_hoy - 2500);
+
+  insert into empleado_sitios (empleado_id, sitio_id, empresa_id) values
+    (e01, s1, v_emp), (e01, s6, v_emp), (e02, s1, v_emp), (e03, s6, v_emp), (e03, s1, v_emp),
+    (e04, s2, v_emp), (e05, s2, v_emp), (e05, s5, v_emp), (e06, s2, v_emp), (e07, s3, v_emp),
+    (e08, s4, v_emp), (e09, s5, v_emp), (e10, s1, v_emp), (e10, s6, v_emp), (e10, s2, v_emp),
+    (e11, s1, v_emp), (e11, s2, v_emp), (e11, s3, v_emp), (e11, s6, v_emp),
+    (e12, s2, v_emp), (e12, s4, v_emp), (e12, s5, v_emp), (e13, s2, v_emp);
+
+  insert into empleado_documentos (empresa_id, empleado_id, tipo, descripcion, vence_el) values
+    (v_emp, e01, 'Apto médico',        'Examen periódico anual',                v_hoy + 7),
+    (v_emp, e04, 'ART',                'Constancia de cobertura',               v_hoy + 30),
+    (v_emp, e06, 'Curso',              'Manipulación de residuos patogénicos', v_hoy - 3),
+    (v_emp, e08, 'Carnet',             'Autoelevador',                          v_hoy + 200),
+    (v_emp, e13, 'Apto médico',        'Examen periódico anual',                v_hoy + 120);
+
+  -- ===================================================================
+  -- Checklists (antes de los turnos: se ejecutan en turnos pasados)
+  -- ===================================================================
+  insert into checklist_plantillas (empresa_id, sitio_id, nombre, tipo) values
+    (v_emp, null, 'Limpieza diaria de oficinas', 'checklist') returning id into pl_oficinas;
+  insert into checklist_tareas (empresa_id, plantilla_id, area, descripcion, requiere_foto, orden) values
+    (v_emp, pl_oficinas, 'Recepción', 'Barrer y trapear piso', false, 1),
+    (v_emp, pl_oficinas, 'Recepción', 'Limpiar mostrador y vidrios', false, 2),
+    (v_emp, pl_oficinas, 'Baños',     'Limpiar y desinfectar sanitarios', false, 3),
+    (v_emp, pl_oficinas, 'Baños',     'Reponer papel, jabón y toallas', false, 4),
+    (v_emp, pl_oficinas, 'Oficinas',  'Vaciar cestos', false, 5),
+    (v_emp, pl_oficinas, 'Oficinas',  'Repasar escritorios', false, 6),
+    (v_emp, pl_oficinas, 'Office',    'Lavar vajilla y limpiar mesada', false, 7);
+
+  insert into checklist_plantillas (empresa_id, sitio_id, nombre, tipo) values
+    (v_emp, s2, 'Quirófanos y áreas críticas', 'checklist') returning id into pl_clinica;
+  insert into checklist_tareas (empresa_id, plantilla_id, area, descripcion, requiere_foto, orden) values
+    (v_emp, pl_clinica, 'Quirófano 1', 'Desinfección terminal de superficies', true, 1),
+    (v_emp, pl_clinica, 'Quirófano 1', 'Limpieza de lámpara cialítica', false, 2),
+    (v_emp, pl_clinica, 'Quirófano 2', 'Desinfección terminal de superficies', true, 3),
+    (v_emp, pl_clinica, 'Residuos',    'Retiro de residuos patogénicos', true, 4),
+    (v_emp, pl_clinica, 'Residuos',    'Registro en planilla de retiro', false, 5);
+
+  insert into checklist_plantillas (empresa_id, sitio_id, nombre, tipo) values
+    (v_emp, null, 'Recorrido de calidad mensual', 'recorrido') returning id into pl_recorrido;
+  insert into checklist_tareas (empresa_id, plantilla_id, area, descripcion, requiere_foto, orden) values
+    (v_emp, pl_recorrido, 'Hall',      'Pisos limpios y sin marcas', false, 1),
+    (v_emp, pl_recorrido, 'Hall',      'Vidrios sin marcas', false, 2),
+    (v_emp, pl_recorrido, 'Baños',     'Sanitarios desinfectados', false, 3),
+    (v_emp, pl_recorrido, 'Baños',     'Insumos repuestos (papel, jabón, toallas)', false, 4),
+    (v_emp, pl_recorrido, 'Oficinas',  'Escritorios y superficies sin polvo', false, 5),
+    (v_emp, pl_recorrido, 'Oficinas',  'Cestos vaciados', false, 6),
+    (v_emp, pl_recorrido, 'Office',    'Mesada y anafe limpios', false, 7),
+    (v_emp, pl_recorrido, 'Depósito',  'Carro ordenado y químicos rotulados', false, 8),
+    (v_emp, pl_recorrido, 'Personal',  'Uniforme y credencial', false, 9),
+    (v_emp, pl_recorrido, 'Personal',  'Uso correcto de EPP', false, 10);
+
+  -- ===================================================================
+  -- Licencias (la aprobada pasa los turnos de esos días a "licencia")
+  -- ===================================================================
+  insert into licencias (empresa_id, empleado_id, tipo, desde, hasta, paga, observaciones, estado, resuelta_por, resuelta_en, created_at) values
+    (v_emp, e05, 'vacaciones', v_hoy + 2, v_hoy + 6, true, 'Vacaciones acordadas en octubre', 'aprobada', v_dir, now() - interval '5 days', now() - interval '8 days');
+  insert into licencias (empresa_id, empleado_id, tipo, desde, hasta, paga, observaciones, estado, created_at) values
+    (v_emp, e08, 'estudio', v_hoy + 5, v_hoy + 5, true, 'Examen final de la tecnicatura', 'pendiente', now() - interval '1 day');
+  insert into licencias (empresa_id, empleado_id, tipo, desde, hasta, paga, observaciones, estado, resuelta_por, resuelta_en, motivo_rechazo, created_at) values
+    (v_emp, e02, 'otra', v_hoy - 4, v_hoy - 4, false, 'Trámite personal', 'rechazada', v_dir, now() - interval '6 days',
+     'Pedido con menos de 48 h de anticipación; reprogramar.', now() - interval '7 days');
+
+  -- ===================================================================
+  -- Turnos y fichajes: 14 días hacia atrás y 7 hacia adelante
+  --   dias = 5 → lunes a viernes; 6 → lunes a sábado
+  -- ===================================================================
+  for p in
+    select * from (values
+      (e01, s1, time '06:00', 8, 30, 5),
+      (e02, s1, time '14:00', 8, 30, 5),
+      (e03, s6, time '07:00', 8, 30, 5),
+      (e04, s2, time '06:00', 8, 30, 6),
+      (e05, s2, time '14:00', 8, 30, 6),
+      (e06, s2, time '22:00', 8, 30, 5),   -- nocturno: cruza la medianoche
+      (e07, s3, time '07:00', 8, 30, 5),
+      (e08, s4, time '08:00', 9, 60, 5),
+      (e09, s5, time '08:00', 8, 30, 5),
+      (e13, s2, time '08:00', 8, 60, 5)
+    ) as x(emp, sitio, hora_ini, horas, pausa, dias)
+  loop
+    for d in select g::date from generate_series(v_hoy - 14, v_hoy + 7, interval '1 day') g loop
+      continue when extract(isodow from d) > p.dias;
+      v_ini := (d + p.hora_ini) at time zone v_tz;
+      v_fin := v_ini + make_interval(hours => p.horas);
+      v_h := pg_temp.h(p.emp::text || d::text);
+
+      if p.emp = e09 and d = v_hoy and v_ini + interval '5 minutes' < now() then
+        -- Falta de hoy, abierta: aparece en Ausencias, Dirección y Cobertura
+        insert into turnos (empresa_id, sitio_id, empleado_id, inicio, fin, pausa_min, estado)
+        values (v_emp, p.sitio, p.emp, v_ini, v_fin, p.pausa, 'ausente') returning id into v_t;
+        insert into faltas (empresa_id, turno_id, sitio_id, empleado_id, motivo, estado, detectada_en, vence_en)
+        values (v_emp, v_t, p.sitio, p.emp, 'sin_entrada', 'abierta', v_ini + interval '5 minutes', v_ini + interval '60 minutes');
+        perform notificar(v_emp, 'cobertura.asignar', 'falta', 'Falta sin cubrir · Clínica San Martín — Consultorios San Isidro',
+          'Paula Giménez no registró entrada', '/panel/ausencias');
+
+      elsif v_fin < now() then
+        if v_h < 40 and d < v_hoy - 1 and p.emp <> e13 then
+          -- Ausencia pasada (~4 %)
+          insert into turnos (empresa_id, sitio_id, empleado_id, inicio, fin, pausa_min, estado)
+          values (v_emp, p.sitio, p.emp, v_ini, v_fin, p.pausa, 'ausente') returning id into v_t;
+          if v_h < 15 then
+            insert into faltas (empresa_id, turno_id, sitio_id, empleado_id, motivo, estado, justificada, detectada_en, vence_en, resuelta_por, resuelta_en)
+            values (v_emp, v_t, p.sitio, p.emp, 'sin_entrada', 'justificada', true, v_ini + interval '5 minutes', v_ini + interval '60 minutes', v_dir, v_ini + interval '3 hours');
+          elsif not v_cubierta_pasada then
+            -- Cubierta por la cubrefaltas, que fichó normalmente
+            insert into turnos (empresa_id, sitio_id, empleado_id, inicio, fin, pausa_min, estado, es_cobertura, turno_original_id, notas)
+            values (v_emp, p.sitio, e11, v_ini + interval '50 minutes', v_fin, p.pausa, 'completado', true, v_t, 'Cobertura de falta')
+            returning id into v_t2;
+            perform pg_temp.fichar(v_emp, e11, v_t2, p.sitio, 'entrada', v_ini + interval '48 minutes');
+            perform pg_temp.fichar(v_emp, e11, v_t2, p.sitio, 'salida', v_fin + interval '2 minutes');
+            insert into faltas (empresa_id, turno_id, sitio_id, empleado_id, motivo, estado, detectada_en, vence_en,
+                                cubrefaltas_id, turno_cobertura_id, resuelta_por, resuelta_en)
+            values (v_emp, v_t, p.sitio, p.emp, 'sin_entrada', 'cubierta', v_ini + interval '5 minutes', v_ini + interval '60 minutes',
+                    e11, v_t2, v_dir, v_ini + interval '20 minutes');
+            v_cubierta_pasada := true;
+          else
+            insert into faltas (empresa_id, turno_id, sitio_id, empleado_id, motivo, estado, detectada_en, vence_en)
+            values (v_emp, v_t, p.sitio, p.emp, 'sin_entrada', 'sin_cubrir', v_ini + interval '5 minutes', v_ini + interval '60 minutes');
+          end if;
+        else
+          -- Jornada completa
+          insert into turnos (empresa_id, sitio_id, empleado_id, inicio, fin, pausa_min, estado)
+          values (v_emp, p.sitio, p.emp, v_ini, v_fin, p.pausa, 'completado') returning id into v_t;
+          v_ent := v_ini + make_interval(mins => case when v_h >= 920 then 10 + v_h % 15 else (v_h % 9) - 6 end);
+          v_sal := v_fin + make_interval(mins => case when v_h between 850 and 919 then 45 + v_h % 60 else (v_h % 7) - 2 end);
+          perform pg_temp.fichar(v_emp, p.emp, v_t, p.sitio, 'entrada', v_ent, v_h % 37 = 0);
+          if v_h % 3 = 0 then
+            perform pg_temp.fichar(v_emp, p.emp, v_t, p.sitio, 'pausa_inicio', v_ini + interval '4 hours');
+            perform pg_temp.fichar(v_emp, p.emp, v_t, p.sitio, 'pausa_fin', v_ini + interval '4 hours' + make_interval(mins => p.pausa + v_h % 6));
+          end if;
+          perform pg_temp.fichar(v_emp, p.emp, v_t, p.sitio, 'salida', v_sal);
+
+          -- Checklist de oficinas completado en la mitad de las jornadas de Torre Alem
+          if p.sitio in (s1, s6) and v_h % 2 = 0 then
+            insert into checklist_ejecuciones (empresa_id, plantilla_id, sitio_id, empleado_id, turno_id, completada_en, created_at)
+            values (v_emp, pl_oficinas, p.sitio, p.emp, v_t, v_sal - interval '20 minutes', v_sal - interval '20 minutes')
+            returning id into v_ej;
+            insert into checklist_respuestas (empresa_id, ejecucion_id, tarea_id, hecho, observacion)
+            select v_emp, v_ej, t.id, true,
+                   case when t.orden = 4 and v_h % 4 = 0 then 'Faltaba jabón, se repuso del pañol' end
+              from checklist_tareas t where t.plantilla_id = pl_oficinas;
+          end if;
+        end if;
+
+      elsif v_ini <= now() then
+        -- En curso ahora
+        insert into turnos (empresa_id, sitio_id, empleado_id, inicio, fin, pausa_min, estado)
+        values (v_emp, p.sitio, p.emp, v_ini, v_fin, p.pausa, 'en_curso') returning id into v_t;
+        v_ent := least(now() - interval '1 minute', v_ini + make_interval(mins => (v_h % 9) - 6));
+        perform pg_temp.fichar(v_emp, p.emp, v_t, p.sitio, 'entrada', v_ent);
+
+      elsif p.emp = e05 and d between v_hoy + 2 and v_hoy + 6 then
+        -- Turnos cubiertos por la licencia aprobada
+        insert into turnos (empresa_id, sitio_id, empleado_id, inicio, fin, pausa_min, estado)
+        values (v_emp, p.sitio, p.emp, v_ini, v_fin, p.pausa, 'licencia') returning id into v_t;
+        if not v_cubierta_futura then
+          insert into turnos (empresa_id, sitio_id, empleado_id, inicio, fin, pausa_min, estado, es_cobertura, turno_original_id, notas)
+          values (v_emp, p.sitio, e12, v_ini, v_fin, p.pausa, 'planificado', true, v_t, 'Cobertura por vacaciones')
+          returning id into v_t2;
+          insert into faltas (empresa_id, turno_id, sitio_id, empleado_id, motivo, estado, justificada, vence_en,
+                              cubrefaltas_id, turno_cobertura_id, resuelta_por, resuelta_en)
+          values (v_emp, v_t, p.sitio, p.emp, 'licencia', 'cubierta', true, v_ini, e12, v_t2, v_dir, now() - interval '4 days');
+          v_cubierta_futura := true;
+        else
+          insert into faltas (empresa_id, turno_id, sitio_id, empleado_id, motivo, estado, justificada, vence_en)
+          values (v_emp, v_t, p.sitio, p.emp, 'licencia', 'abierta', true, v_ini);
+        end if;
+
+      else
+        insert into turnos (empresa_id, sitio_id, empleado_id, inicio, fin, pausa_min, estado)
+        values (v_emp, p.sitio, p.emp, v_ini, v_fin, p.pausa, 'planificado');
+      end if;
+    end loop;
+  end loop;
+
+  -- Turno vacante (sin asignar) para mañana
+  insert into turnos (empresa_id, sitio_id, empleado_id, inicio, fin, pausa_min, estado, notas)
+  values (v_emp, s6, null, ((v_hoy + 1) + time '15:00') at time zone v_tz, ((v_hoy + 1) + time '23:00') at time zone v_tz,
+          30, 'planificado', 'Refuerzo por evento corporativo del cliente');
+
+  -- Un fichaje corregido desde el panel (el original queda; la corrección es un registro nuevo)
+  select f.* into it from fichajes f
+   where f.empresa_id = v_emp and f.tipo = 'salida' and f.empleado_id = e02 and f.estado = 'valido'
+   order by f.hora limit 1;
+  if found then
+    insert into fichajes (empresa_id, empleado_id, turno_id, sitio_id, tipo, hora, hora_servidor, estado, motivos,
+                          corrige_id, motivo_correccion, autor_id, created_at)
+    values (v_emp, it.empleado_id, it.turno_id, it.sitio_id, 'salida', it.hora + interval '35 minutes', it.hora + interval '1 day',
+            'valido', array['correccion'], it.id, 'Se quedó a cubrir el cierre del hall; lo confirmó el encargado', v_dir,
+            it.hora + interval '1 day');
+  end if;
+
+  insert into novedades (empresa_id, sitio_id, empleado_id, autor_id, texto, created_at) values
+    (v_emp, s2, e04, null, 'Se rompió una rueda del carro de limpieza del 3er piso; queda trabado.', now() - interval '2 days'),
+    (v_emp, s1, e01, null, 'El ascensor de servicio estuvo fuera de servicio toda la mañana; los insumos se subieron por escalera.', now() - interval '1 day'),
+    (v_emp, s4, e08, null, 'Derrame de aceite en el muelle 2, se contuvo con absorbente. No queda desengrasante.', now() - interval '3 hours');
+
+  -- ===================================================================
+  -- Materiales, depósitos y stock
+  -- ===================================================================
+  insert into materiales (empresa_id, codigo, nombre, categoria, tipo, unidad, costo_unitario, stock_minimo) values
+    (v_emp, 'LIM-001', 'Detergente concentrado 5 L',           'Químicos',   'material',    'bidón',   8500,   10),
+    (v_emp, 'LIM-002', 'Lavandina 5 L',                        'Químicos',   'material',    'bidón',   4200,   15),
+    (v_emp, 'LIM-003', 'Desengrasante industrial 5 L',         'Químicos',   'material',    'bidón',   9800,   6),
+    (v_emp, 'LIM-004', 'Limpiavidrios 500 ml',                 'Químicos',   'material',    'u',       2100,   12),
+    (v_emp, 'LIM-005', 'Desinfectante hospitalario 5 L',       'Químicos',   'material',    'bidón',   21000,  8),
+    (v_emp, 'PAP-001', 'Papel higiénico 300 m (bulto x 8)',    'Papelería',  'material',    'bulto',   14500,  20),
+    (v_emp, 'PAP-002', 'Toalla intercalada (caja x 2500)',     'Papelería',  'material',    'caja',    16800,  15),
+    (v_emp, 'BOL-001', 'Bolsas de residuos 60x90 (x 100)',     'Residuos',   'material',    'paquete', 6200,   20),
+    (v_emp, 'BOL-002', 'Bolsas rojas patogénicas (x 100)',     'Residuos',   'material',    'paquete', 9400,   10),
+    (v_emp, 'ACC-001', 'Trapo de piso',                        'Accesorios', 'material',    'u',       1600,   30),
+    (v_emp, 'ACC-002', 'Paño de microfibra',                   'Accesorios', 'material',    'u',       1900,   40),
+    (v_emp, 'ACC-003', 'Mopa de algodón',                      'Accesorios', 'material',    'u',       7200,   6),
+    (v_emp, 'EPP-001', 'Guantes de nitrilo (caja x 100)',      'EPP',        'epp',         'caja',    9800,   10),
+    (v_emp, 'EPP-002', 'Barbijo N95',                          'EPP',        'epp',         'u',       1500,   50),
+    (v_emp, 'EPP-003', 'Calzado de seguridad',                 'EPP',        'epp',         'par',     52000,  3),
+    (v_emp, 'HER-001', 'Lustradora industrial',                'Equipos',    'herramienta', 'u',       980000, 0),
+    (v_emp, 'HER-002', 'Carro de limpieza con prensa',         'Equipos',    'herramienta', 'u',       165000, 1);
+
+  select id into dep_central from depositos where empresa_id = v_emp and tipo = 'central' order by created_at limit 1;
+  if dep_central is null then
+    insert into depositos (empresa_id, nombre, tipo) values (v_emp, 'Depósito central', 'central') returning id into dep_central;
+  end if;
+  insert into depositos (empresa_id, nombre, tipo, sitio_id) values (v_emp, 'Pañol Clínica Palermo', 'panol', s2) returning id into dep_panol;
+
+  -- Inventario inicial (ajuste). Lavandina y barbijos quedan bajo el mínimo a propósito.
+  for it in select * from (values
+      ('LIM-001', 40), ('LIM-002', 12), ('LIM-003', 18), ('LIM-004', 30), ('LIM-005', 5),
+      ('PAP-001', 60), ('PAP-002', 35), ('BOL-001', 50), ('BOL-002', 14), ('ACC-001', 80),
+      ('ACC-002', 120), ('ACC-003', 10), ('EPP-001', 25), ('EPP-002', 40), ('EPP-003', 6),
+      ('HER-001', 2), ('HER-002', 4)) as x(codigo, cant)
+  loop
+    insert into stock_movimientos (empresa_id, tipo, material_id, deposito_id, cantidad, costo_unitario,
+                                   referencia_tipo, observacion, autor_id, created_at)
+    select v_emp, 'ajuste', m.id, dep_central, it.cant, m.costo_unitario, 'manual', 'Inventario inicial', v_dir, now() - interval '20 days'
+      from materiales m where m.empresa_id = v_emp and m.codigo = it.codigo;
+  end loop;
+
+  -- Transferencia al pañol de la clínica
+  for it in select * from (values ('LIM-002', 4), ('BOL-002', 4), ('EPP-001', 5), ('ACC-002', 20), ('HER-002', 1)) as x(codigo, cant) loop
+    insert into stock_movimientos (empresa_id, tipo, material_id, deposito_id, deposito_destino_id, cantidad,
+                                   referencia_tipo, observacion, autor_id, created_at)
+    values (v_emp, 'transferencia', pg_temp.mat(v_emp, it.codigo), dep_central, dep_panol, it.cant,
+            'manual', 'Reposición semanal del pañol', v_dir, now() - interval '15 days');
+  end loop;
+
+  -- Consumo contratado por sitio (para "contratado vs. entregado")
+  insert into sitio_contratado (empresa_id, sitio_id, material_id, cantidad_mensual)
+  select v_emp, x.sitio, pg_temp.mat(v_emp, x.codigo), x.cant from (values
+    (s2, 'LIM-005', 8), (s2, 'BOL-002', 12), (s2, 'EPP-001', 6), (s2, 'PAP-002', 10),
+    (s1, 'PAP-001', 12), (s1, 'ACC-002', 20), (s1, 'LIM-004', 10), (s1, 'LIM-001', 4)) as x(sitio, codigo, cant);
+
+  -- ===================================================================
+  -- Compras
+  -- ===================================================================
+  insert into proveedores (empresa_id, nombre, cuit, contacto, email, telefono) values
+    (v_emp, 'Química Industrial del Plata', '30-70555111-9', 'Gustavo Peralta', 'ventas@quimicadelplata.example.com', '11 4302-1100'),
+    (v_emp, 'Papelera Sur',                 '30-70666222-5', 'Lorena Vidal',    'pedidos@papelerasur.example.com',    '11 4205-8800'),
+    (v_emp, 'EPP Seguridad Total',          '30-70777333-1', 'Iván Correa',     'comercial@epptotal.example.com',     '11 4760-3300');
+
+  -- OC 1: recibida completa, con su recepción e ingreso al stock
+  insert into ordenes_compra (empresa_id, proveedor_id, deposito_id, fecha, estado, observaciones, creado_por, created_at)
+  select v_emp, id, dep_central, v_hoy - 19, 'emitida', 'Reposición mensual de químicos', v_dir, now() - interval '19 days'
+    from proveedores where empresa_id = v_emp and nombre = 'Química Industrial del Plata'
+  returning id into v_oc;
+  insert into orden_compra_items (empresa_id, orden_id, material_id, cantidad, costo_unitario, cantidad_recibida) values
+    (v_emp, v_oc, pg_temp.mat(v_emp, 'LIM-001'), 20, 8200, 20),
+    (v_emp, v_oc, pg_temp.mat(v_emp, 'LIM-003'), 10, 9600, 10),
+    (v_emp, v_oc, pg_temp.mat(v_emp, 'LIM-005'), 10, 20500, 10);
+  insert into recepciones (empresa_id, orden_id, factura_numero, factura_fecha, items, recibido_por, created_at)
+  select v_emp, v_oc, '0003-00012876', v_hoy - 17,
+         jsonb_agg(jsonb_build_object('id', oi.id, 'cantidad', oi.cantidad, 'costo_unitario', oi.costo_unitario)), v_dir, now() - interval '17 days'
+    from orden_compra_items oi where oi.orden_id = v_oc
+  returning id into v_rec;
+  insert into stock_movimientos (empresa_id, tipo, material_id, deposito_id, cantidad, costo_unitario,
+                                 referencia_tipo, referencia_id, autor_id, created_at)
+  select v_emp, 'ingreso', oi.material_id, dep_central, oi.cantidad, oi.costo_unitario, 'recepcion', v_rec, v_dir, now() - interval '17 days'
+    from orden_compra_items oi where oi.orden_id = v_oc;
+  update ordenes_compra set estado = 'recibida' where id = v_oc;
+
+  -- OC 2: emitida, pendiente de recepción
+  insert into ordenes_compra (empresa_id, proveedor_id, deposito_id, fecha, estado, observaciones, creado_por, created_at)
+  select v_emp, id, dep_central, v_hoy - 2, 'emitida', 'Entrega en horario de 8 a 12', v_dir, now() - interval '2 days'
+    from proveedores where empresa_id = v_emp and nombre = 'Papelera Sur'
+  returning id into v_oc;
+  insert into orden_compra_items (empresa_id, orden_id, material_id, cantidad, costo_unitario) values
+    (v_emp, v_oc, pg_temp.mat(v_emp, 'PAP-001'), 40, 14200),
+    (v_emp, v_oc, pg_temp.mat(v_emp, 'PAP-002'), 20, 16500);
+
+  -- OC 3: borrador
+  insert into ordenes_compra (empresa_id, proveedor_id, deposito_id, fecha, estado, observaciones, creado_por)
+  select v_emp, id, dep_central, v_hoy, 'borrador', 'Barbijos bajo el mínimo', v_dir
+    from proveedores where empresa_id = v_emp and nombre = 'EPP Seguridad Total'
+  returning id into v_oc;
+  insert into orden_compra_items (empresa_id, orden_id, material_id, cantidad, costo_unitario) values
+    (v_emp, v_oc, pg_temp.mat(v_emp, 'EPP-002'), 200, 1450),
+    (v_emp, v_oc, pg_temp.mat(v_emp, 'EPP-001'), 20, 9600);
+
+  -- ===================================================================
+  -- Pedidos de materiales (en orden cronológico para la numeración)
+  -- ===================================================================
+  -- #1 rechazado
+  insert into pedidos (empresa_id, sitio_id, empleado_id, creado_por, prioridad, fecha_necesaria, observaciones,
+                       estado, motivo_rechazo, aprobado_por, aprobado_en, created_at)
+  values (v_emp, s5, e09, v_dir, 'baja', v_hoy - 3, 'Las mopas están gastadas', 'rechazado',
+          'Se entregaron la semana pasada; usar las del sitio.', v_dir, now() - interval '5 days 20 hours', now() - interval '6 days')
+  returning id into v_ped;
+  insert into pedido_items (empresa_id, pedido_id, material_id, cantidad) values (v_emp, v_ped, pg_temp.mat(v_emp, 'ACC-003'), 4);
+
+  -- #2 entregado, con remito y consumo imputado al sitio
+  insert into pedidos (empresa_id, sitio_id, empleado_id, creado_por, prioridad, fecha_necesaria, observaciones,
+                       estado, aprobado_por, aprobado_en, created_at)
+  values (v_emp, s2, e13, v_dir, 'alta', v_hoy - 1, 'Reposición de quirófanos', 'aprobado',
+          v_dir, now() - interval '2 days 22 hours', now() - interval '3 days')
+  returning id into v_ped;
+  insert into pedido_items (empresa_id, pedido_id, material_id, cantidad, cantidad_aprobada, cantidad_entregada)
+  select v_emp, v_ped, pg_temp.mat(v_emp, x.codigo), x.cant, x.cant, x.cant
+    from (values ('LIM-005', 4), ('BOL-002', 6), ('EPP-001', 3), ('PAP-002', 5)) as x(codigo, cant);
+  insert into entregas (empresa_id, pedido_id, deposito_id, recibe_nombre, entregado_por, created_at)
+  values (v_emp, v_ped, dep_central, 'Marta Gómez', v_dir, now() - interval '1 day') returning id into v_entrega;
+  insert into entrega_items (empresa_id, entrega_id, pedido_item_id, material_id, cantidad)
+  select v_emp, v_entrega, pi.id, pi.material_id, pi.cantidad from pedido_items pi where pi.pedido_id = v_ped;
+  insert into stock_movimientos (empresa_id, tipo, material_id, deposito_id, cantidad, costo_unitario, sitio_id,
+                                 referencia_tipo, referencia_id, autor_id, created_at)
+  select v_emp, 'consumo', pi.material_id, dep_central, pi.cantidad, m.costo_unitario, s2, 'entrega', v_entrega, v_dir, now() - interval '1 day'
+    from pedido_items pi join materiales m on m.id = pi.material_id where pi.pedido_id = v_ped;
+  update pedidos set estado = 'entregado' where id = v_ped;
+
+  -- #3 pendiente
+  insert into pedidos (empresa_id, sitio_id, empleado_id, creado_por, prioridad, fecha_necesaria, observaciones, created_at)
+  values (v_emp, s3, e07, v_dir, 'normal', v_hoy + 2, null, now() - interval '20 hours') returning id into v_ped;
+  insert into pedido_items (empresa_id, pedido_id, material_id, cantidad)
+  select v_emp, v_ped, pg_temp.mat(v_emp, x.codigo), x.cant from (values ('PAP-001', 4), ('LIM-004', 3)) as x(codigo, cant);
+
+  -- #4 aprobado (con ajuste de cantidades), listo para entregar
+  insert into pedidos (empresa_id, sitio_id, empleado_id, creado_por, prioridad, fecha_necesaria, estado, aprobado_por, aprobado_en, created_at)
+  values (v_emp, s1, e01, v_dir, 'normal', v_hoy + 1, 'aprobado', v_dir, now() - interval '10 hours', now() - interval '1 day')
+  returning id into v_ped;
+  insert into pedido_items (empresa_id, pedido_id, material_id, cantidad, cantidad_aprobada)
+  select v_emp, v_ped, pg_temp.mat(v_emp, x.codigo), x.cant, x.aprob
+    from (values ('PAP-001', 6, 5), ('ACC-002', 10, 10), ('LIM-004', 6, 6)) as x(codigo, cant, aprob);
+
+  -- #5 pendiente urgente
+  insert into pedidos (empresa_id, sitio_id, empleado_id, creado_por, prioridad, fecha_necesaria, observaciones, created_at)
+  values (v_emp, s4, e08, v_dir, 'urgente', v_hoy, 'Derrame en muelle 2: se usó todo el desengrasante', now() - interval '3 hours')
+  returning id into v_ped;
+  insert into pedido_items (empresa_id, pedido_id, material_id, cantidad)
+  select v_emp, v_ped, pg_temp.mat(v_emp, x.codigo), x.cant from (values ('LIM-003', 3), ('ACC-001', 10), ('BOL-001', 4)) as x(codigo, cant);
+
+  -- ===================================================================
+  -- Recorridos de supervisión
+  -- ===================================================================
+  -- Cerrado, con firma del cliente: 8 de 10 puntos cumplen → 80 %
+  insert into recorridos (empresa_id, sitio_id, supervisor_id, plantilla_id, observaciones, created_at)
+  values (v_emp, s1, v_dir, pl_recorrido, 'Recorrido mensual con la administración del edificio', now() - interval '5 days')
+  returning id into v_rr;
+  insert into recorrido_puntos (empresa_id, recorrido_id, orden, area, descripcion, cumple, observacion)
+  select v_emp, v_rr, t.orden, t.area, t.descripcion,
+         t.orden not in (2, 4),
+         case t.orden when 2 then 'Marcas en la puerta giratoria del hall' when 4 then 'Faltaban toallas en el baño del piso 9' end
+    from checklist_tareas t where t.plantilla_id = pl_recorrido;
+  update recorridos set estado = 'cerrado', cumplimiento_pct = 80.0, firmante_nombre = 'Pablo Ríos (Administración)',
+                        cerrado_en = now() - interval '5 days' + interval '50 minutes'
+   where id = v_rr;
+
+  -- Abierto, a medio evaluar
+  insert into recorridos (empresa_id, sitio_id, supervisor_id, plantilla_id, created_at)
+  values (v_emp, s2, v_dir, pl_recorrido, now() - interval '30 minutes') returning id into v_rr;
+  insert into recorrido_puntos (empresa_id, recorrido_id, orden, area, descripcion, cumple, observacion)
+  select v_emp, v_rr, t.orden, t.area, t.descripcion,
+         case when t.orden <= 5 then t.orden <> 3 end,
+         case when t.orden = 3 then 'Sanitario del box 4 con sarro' end
+    from checklist_tareas t where t.plantilla_id = pl_recorrido;
+
+  -- ===================================================================
+  -- Reclamos (QR, portal y panel) con sus dos relojes
+  -- ===================================================================
+  insert into reclamos (empresa_id, sitio_id, cliente_id, origen, descripcion, ubicacion, urgencia, contacto_nombre, contacto_telefono,
+                        estado, responsable_id, respuesta, primera_respuesta_en, resuelto_en, created_at, updated_at)
+  select v_emp, x.sitio, (select cliente_id from sitios where id = x.sitio), x.origen, x.descripcion, x.ubicacion, x.urgencia,
+         x.contacto, x.tel, x.estado,
+         case when x.estado <> 'abierto' then v_dir end, x.respuesta,
+         case when x.resp_min is not null then now() - x.hace + make_interval(mins => x.resp_min) end,
+         case when x.sol_min is not null then now() - x.hace + make_interval(mins => x.sol_min) end,
+         now() - x.hace, now() - x.hace + make_interval(mins => coalesce(x.sol_min, x.resp_min, 0))
+    from (values
+      (interval '12 days', s1, 'qr', 'Falta papel higiénico en el baño de hombres', 'Piso 7, baño de hombres', 'media', 'Carlos (recepción)', null,
+        'resuelto', 'Repuesto. Agregamos el control de insumos a la ronda de las 11.', 25, 90),
+      (interval '9 days', s2, 'portal', 'La sala de espera de guardia quedó con el piso húmedo sin cartel de advertencia', 'Guardia, planta baja', 'alta', 'Dra. Andrea Luna', null,
+        'resuelto', 'Se colocaron carteles y se reforzó el procedimiento con el turno tarde.', 10, 45),
+      (interval '7 days', s3, 'qr', 'Los cestos del patio no se vaciaron', 'Patio central', 'baja', null, null,
+        'resuelto', 'Vaciados. Se sumó el patio al checklist de cierre.', 120, 300),
+      (interval '5 days', s6, 'qr', 'Olor fuerte en la oficina 3B', 'Oficina 3B', 'baja', 'Sofía', '11 5555-0101',
+        'fuera_alcance', 'Proviene del aire acondicionado del edificio; lo derivamos a la administración.', 60, null),
+      (interval '3 days', s4, 'panel', 'Derrame de aceite en el muelle 2', 'Muelle de carga 2', 'alta', 'Mariano Quiroga', null,
+        'resuelto', 'Contenido y limpiado con desengrasante. Área liberada.', 15, 70),
+      (interval '1 day', s2, 'qr', 'Dispenser de alcohol en gel vacío', 'Pasillo de internación, 2º piso', 'media', null, null,
+        'en_proceso', 'Pedimos reposición al depósito; se completa hoy.', 30, null),
+      (interval '5 hours', s1, 'qr', 'Vidrios del hall de entrada con marcas', 'Hall, planta baja', 'baja', null, null,
+        'abierto', null, null, null),
+      (interval '40 minutes', s3, 'portal', 'Baño de nivel inicial sin jabón', 'Nivel inicial', 'media', 'Prof. Ricardo Vega', null,
+        'abierto', null, null, null)
+    ) as x(hace, sitio, origen, descripcion, ubicacion, urgencia, contacto, tel, estado, respuesta, resp_min, sol_min)
+   order by x.hace desc;
+
+  -- ===================================================================
+  -- Comercial: prospectos y cotizaciones
+  -- (valores calculados con lib/domain/cotizador.ts y los parámetros por defecto)
+  -- ===================================================================
+  select id into v_param from cotizador_parametros where empresa_id = v_emp order by version desc limit 1;
+  if v_param is null then
+    insert into cotizador_parametros (empresa_id, valores, creado_por) values (v_emp, '{
+      "salario_hora": 4000, "cargas_sociales_pct": 27, "aguinaldo_vacaciones_pct": 13.5,
+      "art_seguros_pct": 8, "adicional_nocturno_pct": 20, "adicional_finde_pct": 50,
+      "uniforme_persona_mes": 25000, "transporte_dia": 3000, "supervision_pct": 6,
+      "estructura_pct": 10, "margen_pct": 20, "iva_pct": 21 }'::jsonb, v_dir) returning id into v_param;
+  end if;
+
+  insert into prospectos (empresa_id, nombre, contacto, email, telefono, rubro, etapa, valor_estimado, proxima_accion, proxima_fecha, notas, responsable_id, created_at)
+  values (v_emp, 'Edificio Corporativo Catalinas', 'Federico Arias', 'farias@catalinas.example.com', '11 5236-4400', 'Oficinas', 'propuesta',
+          6274572.73, 'Llamar para revisar la propuesta', v_hoy + 2, '3 pisos de oficinas, turno mañana.', v_dir, now() - interval '12 days')
+  returning id into v_pr1;
+  insert into prospectos (empresa_id, nombre, contacto, email, telefono, rubro, etapa, valor_estimado, proxima_accion, proxima_fecha, notas, responsable_id, created_at)
+  values (v_emp, 'Hotel Plaza Recoleta', 'Silvina Duarte', 'sduarte@plazarecoleta.example.com', '11 4807-1200', 'Hotelería', 'negociacion',
+          20549595.21, 'Reunión con gerencia general', v_hoy + 5, 'Pide cobertura 24 x 7 con fines de semana.', v_dir, now() - interval '20 days')
+  returning id into v_pr2;
+  insert into prospectos (empresa_id, nombre, contacto, email, telefono, rubro, etapa, proxima_accion, proxima_fecha, responsable_id, created_at) values
+    (v_emp, 'Supermercados del Oeste', 'Hernán Molina', 'hmolina@superoeste.example.com', '11 4629-5000', 'Retail', 'visita',
+     'Visita técnica a la sucursal Morón', v_hoy + 1, v_dir, now() - interval '6 days'),
+    (v_emp, 'Instituto Técnico Avellaneda', 'Laura Pereyra', 'lpereyra@ita.example.com', '11 4201-3300', 'Educación', 'contactado',
+     'Enviar presentación institucional', v_hoy + 3, v_dir, now() - interval '3 days'),
+    (v_emp, 'Laboratorios Andinos', 'Tomás Ibarra', 'tibarra@labandinos.example.com', '11 4580-9100', 'Industria', 'nuevo',
+     'Primer llamado', v_hoy, v_dir, now() - interval '4 hours');
+  insert into prospectos (empresa_id, nombre, contacto, email, rubro, etapa, valor_estimado, notas, responsable_id, created_at)
+  values (v_emp, 'Gimnasio Fuerza Urbana', 'Julieta Sosa', 'jsosa@fuerzaurbana.example.com', 'Deportes', 'perdido',
+          4038956.55, 'Eligió un proveedor más barato, sin supervisión.', v_dir, now() - interval '30 days')
+  returning id into v_pr6;
+  insert into prospectos (empresa_id, nombre, contacto, rubro, etapa, valor_estimado, cliente_id, notas, responsable_id, created_at)
+  values (v_emp, 'Logística Parque Sur S.A.', 'Mariano Quiroga', 'Logística', 'ganado', 5100000, c4,
+          'Convertido en cliente.', v_dir, now() - interval '60 days');
+
+  insert into cotizaciones (empresa_id, prospecto_id, destinatario, descripcion, datos, parametros_id, resultado, total_mensual, validez_dias, estado, creado_por, created_at)
+  values (v_emp, v_pr6, 'Gimnasio Fuerza Urbana', 'Limpieza de salas y vestuarios, 6 h diarias de lunes a sábado',
+    '{"personas":2,"horasDia":6,"diasSemana":5,"diasFinde":1,"pctNocturno":0,"materialesMes":90000,"equiposMes":0,"otrosMes":0}',
+    v_param,
+    '{"horasMes":311.76,"desglose":{"salariosYAdicionales":1350960,"aguinaldoCargasArt":655215.6,"uniformesYTransporte":205880,"materialesYEquipos":90000,"supervisionYEstructura":368328.9,"margen":667596.12,"iva":700975.93},"costoTotal":2670384.5,"precioNeto":3337980.62,"precioHoraNeto":10706.89,"totalConIva":4038956.55}',
+    4038956.55, 15, 'rechazada', v_dir, now() - interval '28 days');
+  insert into cotizaciones (empresa_id, prospecto_id, destinatario, descripcion, datos, parametros_id, resultado, total_mensual, validez_dias, estado, creado_por, created_at)
+  values (v_emp, v_pr2, 'Hotel Plaza Recoleta', 'Servicio integral 24 x 7: habitaciones, áreas comunes y turno noche',
+    '{"personas":6,"horasDia":8,"diasSemana":5,"diasFinde":2,"pctNocturno":33,"materialesMes":450000,"equiposMes":90000,"otrosMes":30000}',
+    v_param,
+    '{"horasMes":1454.88,"desglose":{"salariosYAdicionales":7034968.32,"aguinaldoCargasArt":3411959.64,"uniformesYTransporte":695580,"materialesYEquipos":570000,"supervisionYEstructura":1874001.27,"margen":3396627.31,"iva":3566458.67},"costoTotal":13586509.23,"precioNeto":16983136.54,"precioHoraNeto":11673.22,"totalConIva":20549595.21}',
+    20549595.21, 30, 'enviada', v_dir, now() - interval '10 days');
+  insert into cotizaciones (empresa_id, prospecto_id, destinatario, descripcion, datos, parametros_id, resultado, total_mensual, validez_dias, estado, creado_por, created_at)
+  values (v_emp, v_pr1, 'Edificio Corporativo Catalinas', 'Limpieza de oficinas, 3 personas de lunes a viernes, turno mañana',
+    '{"personas":3,"horasDia":8,"diasSemana":5,"diasFinde":0,"pctNocturno":0,"materialesMes":180000,"equiposMes":40000,"otrosMes":0}',
+    v_param,
+    '{"horasMes":519.6,"desglose":{"salariosYAdicionales":2078400,"aguinaldoCargasArt":1008024,"uniformesYTransporte":269850,"materialesYEquipos":220000,"supervisionYEstructura":572203.84,"margen":1037119.46,"iva":1088975.43},"costoTotal":4148477.84,"precioNeto":5185597.3,"precioHoraNeto":9979.98,"totalConIva":6274572.73}',
+    6274572.73, 15, 'enviada', v_dir, now() - interval '4 days');
+
+  -- ===================================================================
+  -- Avisos adicionales
+  -- ===================================================================
+  perform notificar(v_emp, 'licencias.aprobar', 'licencia', 'Licencia por aprobar · Diego Herrera',
+    'Estudio, ' || to_char(v_hoy + 5, 'DD/MM'), '/panel/ausencias');
+  perform notificar(v_emp, 'personal.ver', 'documento', 'Vencido: Curso · Nahuel Castro',
+    'Manipulación de residuos patogénicos', '/panel/personal/' || e06);
+
+  select count(*) into n_turnos from turnos where empresa_id = v_emp;
+  select count(*) into n_fichajes from fichajes where empresa_id = v_emp;
+  raise notice 'Datos de demostración cargados: % turnos, % fichajes.', n_turnos, n_fichajes;
+end $$;
+
+
+
+commit;

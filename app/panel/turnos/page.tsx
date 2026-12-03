@@ -1,3 +1,4 @@
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { FormAccion } from '@/components/FormAccion';
 import { Encabezado, Estado } from '@/components/ui';
@@ -39,11 +40,11 @@ export default async function Turnos({ searchParams }: { searchParams: Promise<R
   return (
     <div>
       <Encabezado titulo="Turnos" descripcion={`Semana del ${lunes.split('-').reverse().join('/')} · ${turnos?.length ?? 0} turnos · ${vacantes} vacantes`}>
-        <Link className="btn-secundario" href={`/panel/turnos?semana=${sumarDias(lunes, -7)}${filtroSitio ? `&sitio=${filtroSitio}` : ''}`}>← Anterior</Link>
+        <Link className="btn-secundario" href={`/panel/turnos?semana=${sumarDias(lunes, -7)}${filtroSitio ? `&sitio=${filtroSitio}` : ''}`} aria-label="Semana anterior"><ChevronLeft className="size-4" />Anterior</Link>
         <Link className="btn-secundario" href="/panel/turnos">Hoy</Link>
-        <Link className="btn-secundario" href={`/panel/turnos?semana=${sumarDias(lunes, 7)}${filtroSitio ? `&sitio=${filtroSitio}` : ''}`}>Siguiente →</Link>
+        <Link className="btn-secundario" href={`/panel/turnos?semana=${sumarDias(lunes, 7)}${filtroSitio ? `&sitio=${filtroSitio}` : ''}`} aria-label="Semana siguiente">Siguiente<ChevronRight className="size-4" /></Link>
         {gestiona && (
-          <FormAccion accion={duplicarSemana} boton="Duplicar semana →" botonClase="btn-secundario" className="" confirmar="¿Copiar todos los turnos de esta semana a la siguiente?">
+          <FormAccion accion={duplicarSemana} boton="Duplicar semana" botonClase="btn-secundario" className="" confirmar="¿Copiar todos los turnos de esta semana a la siguiente?">
             <input type="hidden" name="desde" value={r.desde} /><input type="hidden" name="hasta" value={r.hasta} />
           </FormAccion>
         )}

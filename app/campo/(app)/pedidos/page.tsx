@@ -1,5 +1,6 @@
+import { Inbox, PackageCheck } from 'lucide-react';
 import { FormAccion } from '@/components/FormAccion';
-import { Estado } from '@/components/ui';
+import { Badge, Estado, Vacio } from '@/components/ui';
 import { aprobarPedido, rechazarPedido } from '@/app/panel/pedidos/actions';
 import { requirePerfil } from '@/lib/auth';
 import { fecha, numero } from '@/lib/formato';
@@ -27,11 +28,11 @@ export default async function PedidosCampo() {
     <div className="space-y-4">
       {aprueba && (porAprobar.data ?? []).length > 0 && (
         <div className="space-y-2">
-          <h1 className="text-xl">Por aprobar en tu zona</h1>
+          <h2 className="flex items-center gap-2 text-base"><Inbox className="size-4 text-amber-500" />Por aprobar en tu zona</h2>
           {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
           {(porAprobar.data as any[]).map((p) => (
             <div key={p.id} className="card space-y-2">
-              <div className="flex justify-between"><strong>#{p.numero} · {p.sitios?.nombre}</strong><span className="text-xs">{p.prioridad}</span></div>
+              <div className="flex justify-between"><strong>#{p.numero} · {p.sitios?.nombre}</strong><Badge tono={p.prioridad === 'urgente' || p.prioridad === 'alta' ? 'rojo' : 'gris'}>{p.prioridad}</Badge></div>
               <ul className="text-sm">{p.pedido_items.map((i: { id: string; cantidad: number; materiales: { nombre: string; unidad: string } }) => <li key={i.id}>{numero(i.cantidad, 2)} {i.materiales?.unidad} · {i.materiales?.nombre}</li>)}</ul>
               <div className="flex gap-2">
                 <FormAccion accion={aprobarPedido} boton="Aprobar" className=""><input type="hidden" name="id" value={p.id} /></FormAccion>
@@ -43,12 +44,15 @@ export default async function PedidosCampo() {
       )}
       {perfil.permisos.has('pedidos.crear') && (
         <>
-          <h1 className="text-xl">Pedir materiales</h1>
+          <div className="flex items-center gap-3">
+        <span className="grid size-10 place-items-center rounded-xl bg-marca-50 text-marca-600 dark:bg-marca-400/10 dark:text-marca-300"><PackageCheck className="size-5" /></span>
+        <div><h1 className="text-xl">Pedir materiales</h1><p className="text-sm text-zinc-500">Armá el pedido y lo aprueba tu supervisor</p></div>
+      </div>
           <Carrito materiales={materiales ?? []} sitios={sitiosHab.length ? sitiosHab : (todos ?? [])} sitioDefecto={turno?.[0]?.sitio_id} empresaId={perfil.empresa_id} />
         </>
       )}
-      <h2>Mis pedidos</h2>
-      {(mios ?? []).length === 0 ? <p className="muted">Todavía no hiciste pedidos.</p> : (
+      <h2 className="pt-2 text-base">Mis pedidos</h2>
+      {(mios ?? []).length === 0 ? <Vacio icono={PackageCheck}>Todavía no hiciste pedidos.</Vacio> : (
         <ul className="space-y-2">
           {mios!.map((p) => (
             <li key={p.id} className="card text-sm">
@@ -56,8 +60,8 @@ export default async function PedidosCampo() {
               <div className="flex justify-between"><strong>#{p.numero} · {(p.sitios as any)?.nombre}</strong><Estado valor={p.estado} /></div>
               <div className="muted text-xs">{fecha(p.created_at, perfil.empresa.zona_horaria)}</div>
               {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-              <ul className="mt-1">{(p.pedido_items as any[]).map((i, k) => <li key={k}>{i.materiales?.nombre}: {numero(i.cantidad, 2)}{i.cantidad_aprobada != null && ` · aprob. ${numero(i.cantidad_aprobada, 2)}`}{Number(i.cantidad_entregada) > 0 && ` · entreg. ${numero(i.cantidad_entregada, 2)}`}</li>)}</ul>
-              {p.motivo_rechazo && <div className="text-red-600">Rechazado: {p.motivo_rechazo}</div>}
+              <ul className="mt-2 space-y-0.5 text-zinc-600 dark:text-zinc-300">{(p.pedido_items as any[]).map((i, k) => <li key={k}>{i.materiales?.nombre}: {numero(i.cantidad, 2)}{i.cantidad_aprobada != null && ` · aprob. ${numero(i.cantidad_aprobada, 2)}`}{Number(i.cantidad_entregada) > 0 && ` · entreg. ${numero(i.cantidad_entregada, 2)}`}</li>)}</ul>
+              {p.motivo_rechazo && <div className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-500/10 dark:text-red-300">Rechazado: {p.motivo_rechazo}</div>}
             </li>
           ))}
         </ul>

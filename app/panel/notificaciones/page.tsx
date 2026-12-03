@@ -31,7 +31,7 @@ export default async function Notificaciones() {
               </div>
               <div className="text-right text-xs text-zinc-500">
                 {fechaHora(n.created_at, perfil.empresa.zona_horaria)}
-                {n.enlace && <div><Link href={n.enlace} className="text-marca-600">Abrir →</Link></div>}
+                {n.enlace && <div><Link href={n.enlace} className="enlace text-sm">Abrir</Link></div>}
               </div>
             </li>
           ))}

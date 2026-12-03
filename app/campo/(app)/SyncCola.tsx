@@ -1,4 +1,5 @@
 'use client';
+import { RefreshCw, Wifi, WifiOff } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { listarCola, sincronizar } from '@/lib/offline';
@@ -31,10 +32,15 @@ export function SyncCola({ empresaId }: { empresaId: string }) {
   }, [sync]);
 
   return (
-    <div className="flex items-center gap-2 text-xs">
-      {pendientes > 0 && <button onClick={sync} className="rounded-full bg-amber-400 px-2 py-0.5 font-medium text-amber-950">{pendientes} sin enviar</button>}
-      <span className={`flex items-center gap-1 rounded-full px-2 py-0.5 ${online ? 'bg-white/20' : 'bg-red-500'}`}>
-        <span className={`h-2 w-2 rounded-full ${online ? 'bg-emerald-300' : 'bg-white'}`} />{online ? 'En línea' : 'Sin señal'}
+    <div className="flex items-center gap-1.5 text-[11px] font-medium">
+      {pendientes > 0 && (
+        <button onClick={sync} className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-1 text-amber-950">
+          <RefreshCw className="size-3" />{pendientes}
+        </button>
+      )}
+      <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 ring-1 ring-inset ${online ? 'bg-white/5 text-zinc-200 ring-white/10' : 'bg-red-500/90 text-white ring-red-400'}`}
+        title={online ? 'En línea' : 'Sin señal'}>
+        {online ? <Wifi className="size-3 text-marca-300" /> : <WifiOff className="size-3" />}{online ? 'En línea' : 'Sin señal'}
       </span>
     </div>
   );

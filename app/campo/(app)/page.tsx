@@ -1,3 +1,4 @@
+import { CalendarClock, CalendarOff, ChevronRight, History, MapPin, UserX } from 'lucide-react';
 import Link from 'next/link';
 import { Estado } from '@/components/ui';
 import { requirePerfil } from '@/lib/auth';
@@ -34,38 +35,79 @@ export default async function InicioCampo() {
   const c = perfil.empresa.config;
   const tzT = sitioTurno?.zona_horaria ?? tz;
 
+  const horaTz = Number(new Intl.DateTimeFormat('en-US', { hour: 'numeric', hourCycle: 'h23', timeZone: tz }).format(ahora));
+  const saludo = horaTz < 12 ? 'Buen día' : horaTz < 20 ? 'Buenas tardes' : 'Buenas noches';
+  const fechaLarga = new Intl.DateTimeFormat('es-AR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: tz }).format(ahora);
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
+      <div>
+        <p className="eyebrow capitalize">{fechaLarga}</p>
+        <h1 className="mt-1 text-2xl">{saludo}, {perfil.nombre.split(' ')[0]}</h1>
+      </div>
+
       {actual ? (
-        <div className="card">
-          <div className="muted text-xs uppercase tracking-wider">Turno en curso</div>
-          <div className="text-xl font-semibold">{sitioTurno?.nombre}</div>
-          <div className="text-lg tabular-nums">{hora(actual.inicio, tzT)} – {hora(actual.fin, tzT)}</div>
-          <div className="mt-1"><Estado valor={actual.estado} /></div>
+        <div className="card relative overflow-hidden">
+          <div className="pointer-events-none absolute -right-10 -top-10 size-40 rounded-full bg-marca-400/10 blur-2xl" />
+          <div className="flex items-center justify-between">
+            <span className="eyebrow">Turno en curso</span>
+            <Estado valor={actual.estado} />
+          </div>
+          <div className="mt-3 flex items-start gap-3">
+            <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-marca-50 text-marca-600 dark:bg-marca-400/10 dark:text-marca-300"><MapPin className="size-5" /></span>
+            <div>
+              <div className="text-lg font-semibold leading-tight">{sitioTurno?.nombre}</div>
+              <div className="mt-0.5 font-mono text-sm tabular-nums text-zinc-500 dark:text-zinc-400">{hora(actual.inicio, tzT)} – {hora(actual.fin, tzT)}</div>
+            </div>
+          </div>
         </div>
       ) : (
-        <div className="card"><div className="muted">No tenés un turno ahora. Si fichás, se registra en el sitio habilitado más cercano.</div></div>
+        <div className="card flex items-start gap-3">
+          <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400"><CalendarOff className="size-5" /></span>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400"><span className="block font-medium text-zinc-900 dark:text-white">Sin turno ahora</span>Si fichás, se registra en el sitio habilitado más cercano.</p>
+        </div>
       )}
 
       <Fichar ultimo={ultimo} sitioTurno={sitioTurno} sitios={hab.length ? hab : (todos ?? [])} empresaId={perfil.empresa_id}
         precisionMax={c.precision_max_m ?? 100} exigirSelfie={c.exigir_selfie !== false} />
 
-      {ultimos?.[0] && <p className="muted text-center text-xs">Último fichaje: {ultimos[0].tipo.replace('_', ' ')} a las {hora(ultimos[0].hora, tz)}</p>}
+      {ultimos?.[0] && (
+        <p className="flex items-center justify-center gap-1.5 text-xs text-zinc-500">
+          <History className="size-3.5" />Último fichaje: {ultimos[0].tipo.replace('_', ' ')} a las {hora(ultimos[0].hora, tz)}
+        </p>
+      )}
 
-      <div className="card">
-        <h2 className="mb-2">Próximos turnos</h2>
-        {proximos.length === 0 ? <p className="muted">Sin turnos próximos.</p> : (
-          <ul className="divide-y divide-zinc-100 dark:divide-zinc-800">
+      <div className="card p-0">
+        <div className="flex items-center gap-2 border-b border-zinc-100 px-5 py-4 dark:border-white/5">
+          <CalendarClock className="size-4 text-marca-600 dark:text-marca-400" /><h2 className="text-base">Próximos turnos</h2>
+        </div>
+        {proximos.length === 0 ? <p className="muted px-5 py-6 text-center text-sm">Sin turnos próximos.</p> : (
+          <ul className="divide-y divide-zinc-100 dark:divide-white/5">
             {proximos.map((t) => {
               // eslint-disable-next-line @typescript-eslint/no-explicit-any
               const s = t.sitios as any; const f = fechaLocal(new Date(t.inicio), s?.zona_horaria ?? tz);
-              return <li key={t.id} className="flex justify-between py-2 text-sm"><span>{DIAS[new Date(f + 'T12:00:00Z').getUTCDay()]} {Number(f.slice(8))} · {s?.nombre}</span><span className="tabular-nums">{hora(t.inicio, s?.zona_horaria)}–{hora(t.fin, s?.zona_horaria)}</span></li>;
+              return (
+                <li key={t.id} className="flex items-center gap-3 px-5 py-3">
+                  <div className="w-11 shrink-0 rounded-lg bg-zinc-100 py-1 text-center dark:bg-white/5">
+                    <div className="text-[10px] font-medium uppercase text-zinc-500">{DIAS[new Date(f + 'T12:00:00Z').getUTCDay()].slice(0, 3)}</div>
+                    <div className="text-base font-semibold leading-none">{Number(f.slice(8))}</div>
+                  </div>
+                  <div className="min-w-0 flex-1 truncate text-sm font-medium">{s?.nombre}</div>
+                  <span className="font-mono text-xs tabular-nums text-zinc-500">{hora(t.inicio, s?.zona_horaria)}–{hora(t.fin, s?.zona_horaria)}</span>
+                </li>
+              );
             })}
           </ul>
         )}
       </div>
 
-      {perfil.permisos.has('cobertura.asignar') && <Link href="/campo/cobertura" className="btn-secundario w-full py-3">Cobertura de mi zona hoy →</Link>}
+      {perfil.permisos.has('cobertura.asignar') && (
+        <Link href="/campo/cobertura" className="card card-hover flex items-center gap-3">
+          <span className="grid size-10 place-items-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-400/10 dark:text-amber-300"><UserX className="size-5" /></span>
+          <span className="flex-1 text-sm"><span className="block font-medium">Cobertura de mi zona</span><span className="text-zinc-500">Faltas de hoy y cubrefaltas</span></span>
+          <ChevronRight className="size-4 text-zinc-400" />
+        </Link>
+      )}
     </div>
   );
 }

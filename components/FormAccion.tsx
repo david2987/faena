@@ -1,6 +1,7 @@
 'use client';
 import { useActionState, useEffect, useRef } from 'react';
 import type { Resultado } from '@/lib/auth';
+import { Aviso } from './ui';
 
 type Accion = (prev: Resultado<unknown> | null, fd: FormData) => Promise<Resultado<unknown>>;
 
@@ -26,11 +27,11 @@ export function FormAccion({
       }}
     >
       {children}
-      {estado && !estado.ok && <p className="text-sm text-red-600">{estado.error}</p>}
-      {estado?.ok && estado.mensaje && <p className="text-sm text-marca-600">{estado.mensaje}</p>}
+      {estado && !estado.ok && <Aviso tono="error">{estado.error}</Aviso>}
+      {estado?.ok && estado.mensaje && <Aviso tono="ok">{estado.mensaje}</Aviso>}
       {boton && (
         <button type="submit" className={botonClase} disabled={pendiente}>
-          {pendiente ? 'Procesando…' : boton}
+          {pendiente ? <><span className="size-3.5 animate-spin rounded-full border-2 border-current border-r-transparent" />Procesando…</> : boton}
         </button>
       )}
     </form>

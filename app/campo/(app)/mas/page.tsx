@@ -1,7 +1,8 @@
+import { CalendarPlus, ChevronDown, ClipboardCheck, LogOut, Megaphone, UserX } from 'lucide-react';
 import Link from 'next/link';
 import { FormAccion } from '@/components/FormAccion';
 import { TemaToggle } from '@/components/TemaToggle';
-import { Estado } from '@/components/ui';
+import { Avatar, Estado } from '@/components/ui';
 import { salir } from '@/app/login/actions';
 import { requirePerfil } from '@/lib/auth';
 import { fecha } from '@/lib/formato';
@@ -23,19 +24,19 @@ export default async function Mas() {
   const p = perfil.permisos;
   return (
     <div className="space-y-4">
-      <div className="card">
-        <strong>{perfil.nombre}</strong>
-        <div className="muted text-sm">{perfil.empresa.nombre} · {perfil.rol.nombre}</div>
+      <div className="card flex items-center gap-4">
+        <Avatar nombre={perfil.nombre} className="size-14 text-lg" />
+        <div><div className="text-lg font-semibold">{perfil.nombre}</div><div className="muted text-sm">{perfil.rol.nombre} · {perfil.empresa.nombre}</div></div>
       </div>
       {(p.has('recorridos.gestionar') || p.has('cobertura.asignar')) && (
         <div className="grid grid-cols-2 gap-2">
-          {p.has('recorridos.gestionar') && <Link href="/campo/recorridos" className="card text-center font-medium">Recorridos</Link>}
-          {p.has('cobertura.asignar') && <Link href="/campo/cobertura" className="card text-center font-medium">Cobertura</Link>}
+          {p.has('recorridos.gestionar') && <Link href="/campo/recorridos" className="card card-hover flex flex-col items-center gap-2 text-sm font-medium"><span className="grid size-10 place-items-center rounded-xl bg-marca-50 text-marca-600 dark:bg-marca-400/10 dark:text-marca-300"><ClipboardCheck className="size-5" /></span>Recorridos</Link>}
+          {p.has('cobertura.asignar') && <Link href="/campo/cobertura" className="card card-hover flex flex-col items-center gap-2 text-sm font-medium"><span className="grid size-10 place-items-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-400/10 dark:text-amber-300"><UserX className="size-5" /></span>Cobertura</Link>}
         </div>
       )}
       {p.has('licencias.solicitar') && perfil.empleado_id && (
         <details className="card">
-          <summary className="cursor-pointer font-semibold">Pedir licencia</summary>
+          <summary className="flex cursor-pointer items-center gap-3 font-semibold"><CalendarPlus className="size-5 text-marca-600 dark:text-marca-400" /><span className="flex-1">Pedir licencia</span><ChevronDown className="size-4 text-zinc-400" /></summary>
           <FormAccion accion={solicitarLicencia} boton="Enviar" resetear className="mt-3 space-y-3">
             <div><label>Tipo</label><select name="tipo" className="input"><option value="enfermedad">Enfermedad</option><option value="vacaciones">Vacaciones</option><option value="estudio">Estudio</option><option value="familiar">Familiar</option><option value="otra">Otra</option></select></div>
             <div className="grid grid-cols-2 gap-2"><div><label>Desde</label><input type="date" name="desde" required className="input" /></div><div><label>Hasta</label><input type="date" name="hasta" className="input" /></div></div>
@@ -51,7 +52,7 @@ export default async function Mas() {
       )}
       {perfil.empleado_id && sitios.length > 0 && (
         <details className="card">
-          <summary className="cursor-pointer font-semibold">Informar novedad</summary>
+          <summary className="flex cursor-pointer items-center gap-3 font-semibold"><Megaphone className="size-5 text-marca-600 dark:text-marca-400" /><span className="flex-1">Informar novedad</span><ChevronDown className="size-4 text-zinc-400" /></summary>
           <FormAccion accion={cargarNovedad} boton="Registrar" resetear className="mt-3 space-y-3">
             <div><label>Sitio</label><select name="sitio_id" className="input">{sitios.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}</select></div>
             <textarea name="texto" required placeholder="¿Qué pasó? (rotura, faltante, incidente…)" className="input" rows={3} />
@@ -59,8 +60,8 @@ export default async function Mas() {
           </FormAccion>
         </details>
       )}
-      <div className="card flex items-center justify-between"><span>Tema</span><TemaToggle /></div>
-      <form action={salir}><button className="btn-secundario w-full py-3">Cerrar sesión</button></form>
+      <div className="card flex items-center justify-between"><span className="font-medium">Apariencia</span><TemaToggle /></div>
+      <form action={salir}><button className="btn-secundario w-full py-3 text-red-600 dark:text-red-400"><LogOut className="size-4" />Cerrar sesión</button></form>
     </div>
   );
 }

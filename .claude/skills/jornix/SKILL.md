@@ -149,7 +149,22 @@ alcance propio); `cliente` (portal). Cada rol tiene `superficie` (panel|campo|po
 - Migraciones: `supabase/migrations/NNNN_descripcion.sql`, nunca editar una ya aplicada;
   crear una nueva. Toda tabla nueva: `empresa_id uuid not null`, RLS habilitado, policy con
   `empresa_id = auth_empresa_id() and tiene_permiso(...)`, trigger de auditoría.
+  Usar `_policies(tabla, leer[], escribir[], col_sitio)`; el filtro por zona va por
+  `sitio_en_alcance()` (security definer). Una policy nunca debe consultar su propia tabla
+  (recursión infinita: ver `0010_fix_rls_sitios.sql`).
+- Instalación en un paso: `supabase/instalar_todo.sql`, GENERADO con `npm run sql:unico`
+  (no editarlo a mano: regenerarlo tras cambiar una migración o el seed).
+- Datos de demo: `supabase/seed.sql` (idempotente por legajo `D001`, fechas relativas).
+  Las migraciones + seed se pueden verificar en PGlite simulando los esquemas `auth`/`storage`.
 - Textos de UI en español rioplatense neutro ("fichar", "cubrefaltas", "legajo").
+- Sistema visual: fuente Geist, paleta `marca-50…950` (jade), íconos `lucide-react`
+  (nunca emojis ni glifos unicode como íconos). Clases en `app/globals.css` (`@utility`):
+  `card`, `card-hover`, `input`, `btn-primario|secundario|fantasma|peligro`, `btn-chico`,
+  `btn-icono`, `badge`, `eyebrow`, `enlace`, `tabla-wrap`, `fondo-malla`, `fondo-grilla`,
+  `texto-degrade`. Componentes en `components/ui.tsx`: `Encabezado` (con `eyebrow`),
+  `Stat` (con `icono`/`href`), `Badge` (tonos verde/ambar/rojo/azul/violeta/gris), `Estado`,
+  `Vacio`, `Aviso`, `TituloTarjeta`, `Avatar`, `Pestanas`, `Campo`; marca en `components/Logo.tsx`.
+  Cada ítem de `lib/navegacion.ts` lleva su ícono lucide.
 - Fechas: guardar `timestamptz` en UTC; mostrar/calcular en `sitios.zona_horaria`
   (helpers en `lib/domain/tz.ts`).
 - Archivos: bucket privado `evidencias`, ruta `{empresa_id}/{tipo}/{uuid}.jpg`, servir con

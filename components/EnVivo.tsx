@@ -22,8 +22,12 @@ export function EnVivo({ tablas }: { tablas: string[] }) {
     };
   }, [router, tablas]);
   return (
-    <span className="badge bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
-      <span className="mr-1 inline-block h-2 w-2 animate-pulse rounded-full bg-emerald-500" /> En vivo
+    <span className="badge bg-emerald-50 text-emerald-700 ring-emerald-600/20 dark:bg-emerald-400/10 dark:text-emerald-300 dark:ring-emerald-400/20">
+      <span className="relative flex size-2">
+        <span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+        <span className="relative inline-flex size-2 rounded-full bg-emerald-500" />
+      </span>
+      En vivo
     </span>
   );
 }

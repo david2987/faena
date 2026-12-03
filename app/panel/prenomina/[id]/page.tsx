@@ -47,7 +47,7 @@ export default async function DetallePrenomina({ params }: { params: Promise<{ i
           { clave: 'bonos', titulo: 'Bonos' }, { clave: 'descuentos', titulo: 'Descuentos' }, { clave: 'total', titulo: 'Total estimado' },
         ]} />
         {borrador && perfil.permisos.has('prenomina.generar') && (
-          <FormAccion accion={recalcularPrenomina} boton="↻ Recalcular" botonClase="btn-secundario" className=""><input type="hidden" name="id" value={id} /></FormAccion>
+          <FormAccion accion={recalcularPrenomina} boton="Recalcular" botonClase="btn-secundario" className=""><input type="hidden" name="id" value={id} /></FormAccion>
         )}
         {borrador && perfil.permisos.has('prenomina.validar') && (
           <FormAccion accion={validarPrenomina} boton="Validar y congelar" className="" confirmar="Una vez validada, la prenómina no admite cambios nunca más. ¿Continuar?"><input type="hidden" name="id" value={id} /></FormAccion>
@@ -68,7 +68,7 @@ export default async function DetallePrenomina({ params }: { params: Promise<{ i
             <td className="tabular-nums text-xs">Extra {dinero(i.importe_extra, m)}<br />Noct. {dinero(i.importe_nocturno, m)}<br />Fer. {dinero(i.importe_feriado, m)}</td>
             <td className="tabular-nums text-xs">Ret. {dinero(i.descuento_retardos, m)}<br />Faltas {dinero(i.descuento_faltas, m)}</td>
             <td>{borrador && perfil.permisos.has('prenomina.generar') ? (
-              <FormAccion accion={ajustarItem} boton="✓" botonClase="btn-secundario btn-chico" className="flex items-center gap-1">
+              <FormAccion accion={ajustarItem} boton="Aplicar" botonClase="btn-secundario btn-chico" className="flex items-center gap-1">
                 <input type="hidden" name="prenomina_id" value={id} /><input type="hidden" name="item_id" value={i.id} />
                 <input name="bonos" type="number" step="0.01" defaultValue={Number(i.bonos)} className="input w-24" title="Bonos" />
                 <input name="descuentos" type="number" step="0.01" defaultValue={Number(i.descuentos)} className="input w-24" title="Descuentos" />

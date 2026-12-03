@@ -4,9 +4,10 @@
 
 Leyenda: ✅ implementado · 🟡 implementado sin verificar contra una base real · ⏳ pendiente
 
-> **Importante:** las migraciones SQL (`supabase/migrations/0001`–`0009`) todavía no se
-> ejecutaron contra un proyecto Supabase real. Están escritas y revisadas, pero el primer
-> `supabase db push` puede revelar errores de sintaxis u orden que haya que corregir.
+> **Verificación:** las migraciones `0001`–`0010` y `supabase/seed.sql` se ejecutaron de
+> punta a punta sobre PostgreSQL 17 (PGlite) con los esquemas `auth` y `storage` de Supabase
+> simulados, incluida la RLS con un usuario de Dirección y un supervisor con alcance de zona.
+> Falta correrlas en el proyecto Supabase real (pg_cron, Realtime y Storage reales).
 > La lógica de dominio en TypeScript sí está verificada (Vitest, 45 tests) y el build de
 > Next.js compila sin errores de tipos.
 
@@ -28,11 +29,16 @@ Leyenda: ✅ implementado · 🟡 implementado sin verificar contra una base rea
 | Comercial | parámetros versionados, cotizaciones, prospectos | Cotizador, propuesta PDF, embudo | — | 🟡 |
 | Sistema | roles, permisos, auditoría, notificaciones, realtime | Usuarios y roles, auditoría, configuración | — | 🟡 |
 
+## Correcciones
+
+- `0010_fix_rls_sitios.sql`: la política de `sitios` se consultaba a sí misma
+  (recursión infinita en la RLS). Ahora el filtro por zona usa `sitio_en_alcance()`.
+- `supabase/seed.sql`: datos de demostración.
+
 ## Pendiente
 
-- ⏳ Aplicar las migraciones en Supabase y corregir lo que aparezca.
+- ⏳ Aplicar las migraciones en el proyecto Supabase real.
 - ⏳ Tests SQL (pgTAP) de RLS: aislamiento entre empresas, inmutabilidad, congelamiento, stock.
-- ⏳ Datos de demostración (`supabase/seed.sql`).
 - ⏳ Tests end-to-end (Playwright) de los flujos de campo.
 - ⏳ Configuración de Cloudflare (`@opennextjs/cloudflare`, `wrangler.jsonc`).
 - ⏳ Hoja de ruta del dossier: avisos por WhatsApp/push, informe semanal por email,

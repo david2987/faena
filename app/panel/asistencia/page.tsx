@@ -1,3 +1,4 @@
+import { PencilLine } from 'lucide-react';
 import Link from 'next/link';
 import { ExportarExcel } from '@/components/ExportarExcel';
 import { FormAccion } from '@/components/FormAccion';
@@ -131,7 +132,7 @@ export default async function Asistencia({ searchParams }: { searchParams: Promi
                 <td><Estado valor={f.estado} />
                   <div className="mt-1 flex flex-wrap gap-1">{(f.motivos ?? []).filter((m: string) => m !== 'sin_senal').map((m: string) => <span key={m} className="text-xs text-zinc-500">{MOTIVOS_FICHAJE[m] ?? m}</span>)}</div>
                   {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-                  {f.motivo_correccion && <div className="mt-1 text-xs text-zinc-500">✎ {f.motivo_correccion} · {(f.autor as any)?.nombre}</div>}
+                  {f.motivo_correccion && <div className="mt-1 text-xs text-zinc-500"><PencilLine className="mr-1 inline size-3" />{f.motivo_correccion} · {(f.autor as any)?.nombre}</div>}
                 </td>
                 <td className="text-xs">{f.lat != null ? <a className="text-marca-600" target="_blank" href={`https://www.openstreetmap.org/?mlat=${f.lat}&mlon=${f.lng}#map=18/${f.lat}/${f.lng}`}>{f.distancia_m != null ? `${Math.round(f.distancia_m)} m` : 'ver'} · ±{Math.round(f.precision_m ?? 0)} m</a> : '—'}</td>
                 <td>{puedeCorregir && !corregidos.has(f.id) && (

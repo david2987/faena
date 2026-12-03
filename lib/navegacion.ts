@@ -1,9 +1,14 @@
+import {
+  BarChart3, Boxes, Building2, Calculator, CalendarClock, ClipboardCheck, Fingerprint, History, LayoutDashboard,
+  ListChecks, MapPinned, MessageSquareWarning, PackageCheck, Settings, ShieldCheck, ShoppingCart, Tags, Timer,
+  TrendingUp, UserX, Users, Wallet, type LucideIcon,
+} from 'lucide-react';
 import type { Permiso } from './domain/permisos';
 
 export interface Seccion {
   slug: string;
   titulo: string;
-  icono: string;
+  icono: LucideIcon;
   permisos: Permiso[]; // alcanza con tener uno
 }
 export interface Area {
@@ -16,53 +21,53 @@ export const AREAS: Area[] = [
   {
     titulo: 'Operación',
     secciones: [
-      { slug: '', titulo: 'Dirección', icono: '◉', permisos: ['panel.ver'] },
-      { slug: 'mapa', titulo: 'Mapa en vivo', icono: '⌖', permisos: ['mapa.ver'] },
-      { slug: 'asistencia', titulo: 'Asistencia', icono: '✓', permisos: ['asistencia.ver'] },
-      { slug: 'turnos', titulo: 'Turnos', icono: '▦', permisos: ['turnos.ver', 'turnos.gestionar'] },
-      { slug: 'ausencias', titulo: 'Ausencias y cobertura', icono: '⚠', permisos: ['ausencias.ver', 'cobertura.asignar'] },
-      { slug: 'horas', titulo: 'Horas', icono: '◷', permisos: ['horas.ver'] },
+      { slug: '', titulo: 'Dirección', icono: LayoutDashboard, permisos: ['panel.ver'] },
+      { slug: 'mapa', titulo: 'Mapa en vivo', icono: MapPinned, permisos: ['mapa.ver'] },
+      { slug: 'asistencia', titulo: 'Asistencia', icono: Fingerprint, permisos: ['asistencia.ver'] },
+      { slug: 'turnos', titulo: 'Turnos', icono: CalendarClock, permisos: ['turnos.ver', 'turnos.gestionar'] },
+      { slug: 'ausencias', titulo: 'Ausencias y cobertura', icono: UserX, permisos: ['ausencias.ver', 'cobertura.asignar'] },
+      { slug: 'horas', titulo: 'Horas', icono: Timer, permisos: ['horas.ver'] },
     ],
   },
   {
     titulo: 'Administración',
     secciones: [
-      { slug: 'prenomina', titulo: 'Prenómina', icono: '$', permisos: ['prenomina.ver', 'prenomina.generar'] },
-      { slug: 'personal', titulo: 'Personal', icono: '☺', permisos: ['personal.ver', 'personal.gestionar'] },
+      { slug: 'prenomina', titulo: 'Prenómina', icono: Wallet, permisos: ['prenomina.ver', 'prenomina.generar'] },
+      { slug: 'personal', titulo: 'Personal', icono: Users, permisos: ['personal.ver', 'personal.gestionar'] },
     ],
   },
   {
     titulo: 'Materiales',
     secciones: [
-      { slug: 'pedidos', titulo: 'Pedidos', icono: '⇩', permisos: ['pedidos.ver', 'pedidos.aprobar', 'pedidos.entregar'] },
-      { slug: 'stock', titulo: 'Stock', icono: '▤', permisos: ['stock.ver'] },
-      { slug: 'catalogo', titulo: 'Catálogo', icono: '☰', permisos: ['catalogo.gestionar', 'stock.ver'] },
-      { slug: 'compras', titulo: 'Compras', icono: '⛟', permisos: ['compras.gestionar'] },
+      { slug: 'pedidos', titulo: 'Pedidos', icono: PackageCheck, permisos: ['pedidos.ver', 'pedidos.aprobar', 'pedidos.entregar'] },
+      { slug: 'stock', titulo: 'Stock', icono: Boxes, permisos: ['stock.ver'] },
+      { slug: 'catalogo', titulo: 'Catálogo', icono: Tags, permisos: ['catalogo.gestionar', 'stock.ver'] },
+      { slug: 'compras', titulo: 'Compras', icono: ShoppingCart, permisos: ['compras.gestionar'] },
     ],
   },
   {
     titulo: 'Calidad',
     secciones: [
-      { slug: 'checklists', titulo: 'Checklists', icono: '☑', permisos: ['checklists.gestionar'] },
-      { slug: 'recorridos', titulo: 'Recorridos', icono: '⟳', permisos: ['recorridos.gestionar'] },
-      { slug: 'reclamos', titulo: 'Reclamos', icono: '!', permisos: ['reclamos.ver', 'reclamos.gestionar'] },
+      { slug: 'checklists', titulo: 'Checklists', icono: ListChecks, permisos: ['checklists.gestionar'] },
+      { slug: 'recorridos', titulo: 'Recorridos', icono: ClipboardCheck, permisos: ['recorridos.gestionar'] },
+      { slug: 'reclamos', titulo: 'Reclamos', icono: MessageSquareWarning, permisos: ['reclamos.ver', 'reclamos.gestionar'] },
     ],
   },
   {
     titulo: 'Comercial',
     secciones: [
-      { slug: 'clientes', titulo: 'Clientes y sitios', icono: '⌂', permisos: ['clientes.gestionar'] },
-      { slug: 'cotizador', titulo: 'Cotizador', icono: '∑', permisos: ['cotizador.usar'] },
-      { slug: 'prospectos', titulo: 'Prospectos', icono: '➚', permisos: ['prospectos.gestionar'] },
+      { slug: 'clientes', titulo: 'Clientes y sitios', icono: Building2, permisos: ['clientes.gestionar'] },
+      { slug: 'cotizador', titulo: 'Cotizador', icono: Calculator, permisos: ['cotizador.usar'] },
+      { slug: 'prospectos', titulo: 'Prospectos', icono: TrendingUp, permisos: ['prospectos.gestionar'] },
     ],
   },
   {
     titulo: 'Empresa',
     secciones: [
-      { slug: 'reportes', titulo: 'Reportes', icono: '▲', permisos: ['reportes.ver'] },
-      { slug: 'usuarios', titulo: 'Usuarios y roles', icono: '⚿', permisos: ['usuarios.gestionar'] },
-      { slug: 'auditoria', titulo: 'Auditoría', icono: '⎙', permisos: ['auditoria.ver'] },
-      { slug: 'configuracion', titulo: 'Configuración', icono: '⚙', permisos: ['configuracion.gestionar'] },
+      { slug: 'reportes', titulo: 'Reportes', icono: BarChart3, permisos: ['reportes.ver'] },
+      { slug: 'usuarios', titulo: 'Usuarios y roles', icono: ShieldCheck, permisos: ['usuarios.gestionar'] },
+      { slug: 'auditoria', titulo: 'Auditoría', icono: History, permisos: ['auditoria.ver'] },
+      { slug: 'configuracion', titulo: 'Configuración', icono: Settings, permisos: ['configuracion.gestionar'] },
     ],
   },
 ];
@@ -73,4 +78,12 @@ export function areasVisibles(permisos: Set<string>): Area[] {
   return AREAS.map((a) => ({ ...a, secciones: a.secciones.filter((s) => s.permisos.some((p) => permisos.has(p))) })).filter(
     (a) => a.secciones.length > 0,
   );
+}
+
+/** Título y área de cada ruta del panel (para el encabezado superior). */
+export function titulosPorRuta(): Record<string, [string, string]> {
+  const out: Record<string, [string, string]> = {};
+  for (const a of AREAS) for (const s of a.secciones) out[`/panel${s.slug ? '/' + s.slug : ''}`] = [a.titulo, s.titulo];
+  out['/panel/notificaciones'] = ['Empresa', 'Avisos'];
+  return out;
 }

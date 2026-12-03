@@ -1,9 +1,13 @@
+import { Bell, LogOut } from 'lucide-react';
 import Link from 'next/link';
+import { Isotipo } from '@/components/Logo';
 import { TemaToggle } from '@/components/TemaToggle';
+import { Avatar } from '@/components/ui';
 import { requirePerfil } from '@/lib/auth';
-import { areasVisibles } from '@/lib/navegacion';
+import { areasVisibles, titulosPorRuta } from '@/lib/navegacion';
 import { createClient } from '@/lib/supabase/server';
 import { salir } from '../login/actions';
+import { MenuMovil, TituloSeccion } from './Barra';
 import { NavLink } from './NavLink';
 
 export default async function PanelLayout({ children }: { children: React.ReactNode }) {
@@ -12,48 +16,87 @@ export default async function PanelLayout({ children }: { children: React.ReactN
   const supabase = await createClient();
   const { count } = await supabase.from('notificaciones').select('id', { count: 'exact', head: true }).eq('leida', false);
 
-  const menu = (
-    <nav className="space-y-5">
-      {areas.map((a) => (
-        <div key={a.titulo}>
-          <div className="mb-1 px-3 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">{a.titulo}</div>
-          {a.secciones.map((s) => (
-            <NavLink key={s.slug} href={`/panel${s.slug ? '/' + s.slug : ''}`} exacto={s.slug === ''}>
-              <span className="w-4 text-center opacity-70">{s.icono}</span> {s.titulo}
-            </NavLink>
-          ))}
+  const lateral = (
+    <div className="flex h-full flex-col">
+      {/* Marca y empresa */}
+      <div className="px-4 pb-4 pt-5">
+        <Link href="/panel" className="flex items-center gap-3 rounded-xl p-2 transition hover:bg-white/[0.04]">
+          <Isotipo className="size-9" />
+          <div className="min-w-0">
+            <div className="text-[15px] font-semibold tracking-tight text-white">Jornix</div>
+            <div className="truncate text-xs text-zinc-400">{perfil.empresa.nombre}</div>
+          </div>
+        </Link>
+      </div>
+
+      {/* Menú */}
+      <nav className="flex-1 space-y-6 overflow-y-auto px-4 pb-6">
+        {areas.map((a) => (
+          <div key={a.titulo}>
+            <div className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-500">{a.titulo}</div>
+            <div className="space-y-0.5">
+              {a.secciones.map((s) => (
+                <NavLink key={s.slug} href={`/panel${s.slug ? '/' + s.slug : ''}`} exacto={s.slug === ''}>
+                  <s.icono className="size-[18px] shrink-0 opacity-80" strokeWidth={1.9} />
+                  <span className="truncate">{s.titulo}</span>
+                </NavLink>
+              ))}
+            </div>
+          </div>
+        ))}
+      </nav>
+
+      {/* Usuario */}
+      <div className="border-t border-white/[0.06] p-4">
+        <div className="flex items-center gap-3 rounded-xl p-2">
+          <Avatar nombre={perfil.nombre} className="size-9 text-xs ring-zinc-950" />
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-sm font-medium text-white">{perfil.nombre}</div>
+            <div className="truncate text-xs text-zinc-400">{perfil.rol.nombre}</div>
+          </div>
+          <form action={salir}>
+            <button title="Cerrar sesión" aria-label="Cerrar sesión"
+              className="grid size-8 place-items-center rounded-lg text-zinc-400 transition hover:bg-white/10 hover:text-white">
+              <LogOut className="size-4" />
+            </button>
+          </form>
         </div>
-      ))}
-    </nav>
+      </div>
+    </div>
   );
 
   return (
-    <div className="flex min-h-screen">
-      <aside className="no-print sticky top-0 hidden h-screen w-60 shrink-0 overflow-y-auto border-r border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900 lg:block">
-        <Link href="/panel" className="mb-6 block px-3">
-          <div className="text-lg font-bold tracking-tight text-marca-700 dark:text-marca-500">Jornix</div>
-          <div className="truncate text-xs text-zinc-500">{perfil.empresa.nombre}</div>
-        </Link>
-        {menu}
+    <div className="min-h-screen lg:pl-64 print:pl-0">
+      <aside className="no-print fixed inset-y-0 left-0 z-30 hidden w-64 bg-zinc-950 lg:block">
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-64 bg-[radial-gradient(28rem_14rem_at_0%_0%,rgb(24_173_136/0.16),transparent)]" />
+        <div className="relative h-full">{lateral}</div>
       </aside>
-      <div className="min-w-0 flex-1">
-        <header className="no-print sticky top-0 z-10 flex items-center justify-between gap-3 border-b border-zinc-200 bg-white/80 px-4 py-2 backdrop-blur dark:border-zinc-800 dark:bg-zinc-950/80">
-          <details className="relative lg:hidden">
-            <summary className="btn-secundario btn-chico list-none">☰ Menú</summary>
-            <div className="absolute left-0 top-9 z-20 max-h-[80vh] w-64 overflow-y-auto rounded-xl border border-zinc-200 bg-white p-3 shadow-lg dark:border-zinc-800 dark:bg-zinc-900">{menu}</div>
-          </details>
-          <div className="hidden text-sm text-zinc-500 lg:block">{perfil.rol.nombre}</div>
-          <div className="flex items-center gap-2">
-            <Link href="/panel/notificaciones" className="btn-secundario btn-chico" title="Avisos">
-              🔔 {count ? <span className="badge bg-red-600 text-white">{count}</span> : null}
-            </Link>
-            <TemaToggle />
-            <span className="hidden text-sm sm:inline">{perfil.nombre}</span>
-            <form action={salir}><button className="btn-secundario btn-chico">Salir</button></form>
+
+      <header className="no-print sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-zinc-950/[0.06] bg-white/75 px-4 backdrop-blur-xl lg:px-8 dark:border-white/[0.06] dark:bg-zinc-950/75">
+        <MenuMovil>{lateral}</MenuMovil>
+        <TituloSeccion titulos={titulosPorRuta()} />
+        <div className="ml-auto flex items-center gap-1">
+          <Link href="/panel/notificaciones" className="btn-icono relative" title="Avisos" aria-label={`Avisos${count ? `: ${count} sin leer` : ''}`}>
+            <Bell className="size-[18px]" />
+            {count ? (
+              <span className="absolute right-1 top-1 grid min-w-4 place-items-center rounded-full bg-red-500 px-1 text-[10px] font-semibold leading-4 text-white ring-2 ring-white dark:ring-zinc-950">
+                {count > 99 ? '99+' : count}
+              </span>
+            ) : null}
+          </Link>
+          <TemaToggle />
+          <div className="mx-2 hidden h-6 w-px bg-zinc-200 sm:block dark:bg-zinc-800" />
+          <div className="hidden items-center gap-2.5 sm:flex">
+            <Avatar nombre={perfil.nombre} />
+            <div className="hidden leading-tight md:block">
+              <div className="text-sm font-medium text-zinc-900 dark:text-white">{perfil.nombre}</div>
+              <div className="text-xs text-zinc-500 dark:text-zinc-400">{perfil.rol.nombre}</div>
+            </div>
           </div>
-        </header>
-        <main className="print-area mx-auto max-w-7xl p-4 lg:p-6">{children}</main>
-      </div>
+        </div>
+      </header>
+
+      <main className="print-area mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">{children}</main>
     </div>
   );
 }

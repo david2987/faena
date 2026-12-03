@@ -438,7 +438,8 @@ Todas las tablas de negocio tienen `empresa_id` y RLS. Migraciones en `supabase/
 │   └── auth.ts                # sesión, perfil y guardas de permiso
 ├── public/                    # manifest PWA, service worker, íconos
 ├── supabase/
-│   └── migrations/            # esquema, RLS, funciones, triggers, cron y catálogo de permisos
+│   ├── migrations/            # esquema, RLS, funciones, triggers, cron y catálogo de permisos
+│   └── seed.sql               # datos de demostración (opcional)
 ├── scripts/bootstrap.mjs      # alta de la primera empresa + usuario Dirección
 ├── docs/ESTADO.md             # estado de implementación por módulo
 ├── .claude/skills/jornix/     # skill de Claude Code con el conocimiento del proyecto
@@ -473,13 +474,20 @@ Todas las tablas de negocio tienen `empresa_id` y RLS. Migraciones en `supabase/
    aplican y avisan con un `NOTICE`; después se puede habilitar y volver a correr el bloque
    final de `0008_sistema.sql`. PostGIS **no** hace falta: la geocerca se calcula con
    Haversine y ray casting en SQL puro.
-4. Aplicar las migraciones:
+4. Aplicar las migraciones. **Opción rápida, sin CLI:** abrir `supabase/instalar_todo.sql`,
+   completar la configuración del principio (nombre de la empresa, email y clave del usuario
+   de Dirección, y si se cargan datos de demo), pegarlo entero en el **SQL Editor** y
+   ejecutarlo. Corre todas las migraciones, crea la empresa con su usuario (reemplaza los
+   pasos 7 y 8) y opcionalmente los datos de demo, en una sola transacción. Se regenera con
+   `npm run sql:unico` cada vez que cambia una migración o el seed.
+
+   **Opción con CLI:**
    ```bash
    npx supabase login
    npx supabase link --project-ref <ref>
    npx supabase db push
    ```
-   Alternativa sin CLI: pegar en orden (`0001` → `0009`) los archivos de
+   Alternativa sin CLI: pegar en orden (`0001` → `0010`) los archivos de
    `supabase/migrations/` en el **SQL Editor** del dashboard.
 5. En **Authentication → Providers** dejar habilitado Email. El login de campo usa
    `{celular}@campo.jornix.app` + PIN como contraseña (ver `lib/auth.ts`), por lo que no
@@ -489,7 +497,12 @@ Todas las tablas de negocio tienen `empresa_id` y RLS. Migraciones en `supabase/
    ```bash
    npm run bootstrap -- --empresa "Mi Empresa" --email admin@miempresa.com --password "********"
    ```
-8. Levantar el entorno:
+8. Opcional — datos de demostración: pegar `supabase/seed.sql` en el **SQL Editor** y
+   ejecutarlo. Carga en la empresa creada en el paso anterior 4 clientes, 6 sitios,
+   13 empleados, dos semanas de turnos y fichajes, faltas, licencias, stock, pedidos,
+   compras, checklists, recorridos, reclamos, prospectos y cotizaciones. Las fechas son
+   relativas al día en que se ejecuta y se puede correr más de una vez sin duplicar.
+9. Levantar el entorno:
    ```bash
    npm run dev
    ```
@@ -507,6 +520,7 @@ Todas las tablas de negocio tienen `empresa_id` y RLS. Migraciones en `supabase/
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run lint` | ESLint |
 | `npm run bootstrap` | Crea empresa + usuario Dirección con la service role key |
+| `npm run sql:unico` | Regenera `supabase/instalar_todo.sql` (migraciones + alta + demo en un solo script) |
 
 ## 17. Tests
 

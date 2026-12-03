@@ -1,24 +1,33 @@
+import { Smartphone } from 'lucide-react';
+import Link from 'next/link';
 import { FormAccion } from '@/components/FormAccion';
+import { PantallaIngreso } from '@/components/PantallaIngreso';
 import { ingresarEmail } from './actions';
 
 export const metadata = { title: 'Ingresar' };
 
 export default async function Login({ searchParams }: { searchParams: Promise<{ next?: string; portal?: string }> }) {
   const sp = await searchParams;
+  const portal = !!sp.portal;
   return (
-    <main className="flex min-h-screen items-center justify-center p-6">
-      <div className="card w-full max-w-sm">
-        <div className="mb-4">
-          <div className="text-sm font-semibold uppercase tracking-widest text-marca-600">Jornix</div>
-          <h1 className="mt-1">{sp.portal ? 'Portal de clientes' : 'Panel de oficina'}</h1>
-        </div>
-        <FormAccion accion={ingresarEmail} boton="Ingresar">
-          <input type="hidden" name="next" value={sp.next ?? ''} />
-          <div><label>Email</label><input name="email" type="email" required autoComplete="username" className="input" /></div>
-          <div><label>Contraseña</label><input name="password" type="password" required autoComplete="current-password" className="input" /></div>
-        </FormAccion>
-        <p className="muted mt-4">¿Trabajás en campo? <a href="/campo/login" className="text-marca-600 underline">Ingresá con tu celular</a></p>
-      </div>
-    </main>
+    <PantallaIngreso
+      titulo={portal ? 'Portal de clientes' : 'Bienvenido de nuevo'}
+      subtitulo={portal ? 'Seguí tus reclamos y cargá nuevos pedidos de servicio.' : 'Ingresá al panel de gestión de tu empresa.'}
+      puntos={portal
+        ? ['Reclamos con su estado y la respuesta del equipo', 'Tiempos de respuesta y solución medidos', 'Alta de reclamos con foto en segundos']
+        : ['Asistencia, faltas y cobertura en vivo', 'Materiales, stock y compras con trazabilidad', 'Prenómina calculada desde los fichajes']}
+      pie={
+        <Link href="/campo/login" className="flex items-center gap-3 rounded-xl p-3 ring-1 ring-inset ring-zinc-200 transition hover:bg-zinc-50 dark:ring-zinc-800 dark:hover:bg-white/5">
+          <span className="grid size-9 place-items-center rounded-lg bg-marca-50 text-marca-600 dark:bg-marca-400/10 dark:text-marca-400"><Smartphone className="size-4" /></span>
+          <span><span className="block font-medium text-zinc-900 dark:text-white">¿Trabajás en campo?</span>Ingresá con tu celular y PIN</span>
+        </Link>
+      }
+    >
+      <FormAccion accion={ingresarEmail} boton="Ingresar" botonClase="btn-primario w-full py-2.5" className="space-y-5">
+        <input type="hidden" name="next" value={sp.next ?? ''} />
+        <div><label htmlFor="email">Email</label><input id="email" name="email" type="email" required autoComplete="username" placeholder="nombre@empresa.com" className="input py-2.5" /></div>
+        <div><label htmlFor="password">Contraseña</label><input id="password" name="password" type="password" required autoComplete="current-password" placeholder="••••••••" className="input py-2.5" /></div>
+      </FormAccion>
+    </PantallaIngreso>
   );
 }

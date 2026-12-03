@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "bootstrap": "node scripts/bootstrap.mjs",
+    "sql:unico": "node scripts/armar-sql-unico.mjs",
     "build:cf": "opennextjs-cloudflare build",
     "deploy:cf": "opennextjs-cloudflare deploy"
   },
@@ -19,6 +20,8 @@
     "@supabase/ssr": "^0.6.1",
     "@supabase/supabase-js": "^2.49.0",
     "exceljs": "^4.4.0",
+    "geist": "^1.9.2",
+    "lucide-react": "^1.87.0",
     "maplibre-gl": "^5.3.0",
     "next": "^15.3.0",
     "qrcode": "^1.5.4",

@@ -46,7 +46,7 @@ export default async function Ausencias({ searchParams }: { searchParams: Promis
         { clave: 'historial', label: 'Historial', href: '/panel/ausencias?vista=historial' },
       ]} />
 
-      {vista === 'faltas' && ((abiertas ?? []).length === 0 ? <Vacio>No hay faltas abiertas. 🎉</Vacio> : (
+      {vista === 'faltas' && ((abiertas ?? []).length === 0 ? <Vacio titulo="Todo cubierto">No hay faltas abiertas.</Vacio> : (
         <div className="space-y-3">
           {abiertas!.map((f) => {
             // eslint-disable-next-line @typescript-eslint/no-explicit-any

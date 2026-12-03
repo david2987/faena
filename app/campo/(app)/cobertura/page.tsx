@@ -1,6 +1,7 @@
+import { Search, ShieldCheck, UserX } from 'lucide-react';
 import Link from 'next/link';
 import { FormAccion } from '@/components/FormAccion';
-import { Estado } from '@/components/ui';
+import { Badge, Estado, Vacio } from '@/components/ui';
 import { asignarCubrefaltas } from '@/app/panel/ausencias/actions';
 import { requirePermiso } from '@/lib/auth';
 import { hoy, nombreEmpleado, rangoDias } from '@/lib/consultas';
@@ -24,12 +25,15 @@ export default async function Cobertura({ searchParams }: { searchParams: Promis
   const sugeridos = faltaSel ? (await supabase.rpc('sugerir_cubrefaltas', { p_falta: faltaSel })).data ?? [] : [];
   return (
     <div className="space-y-4">
-      <h1 className="text-xl">Cobertura de hoy</h1>
-      <h2>Faltas abiertas ({faltas?.length ?? 0})</h2>
-      {(faltas ?? []).length === 0 && <p className="muted">No hay faltas sin cubrir. 👌</p>}
+      <div className="flex items-center gap-3">
+        <span className="grid size-10 place-items-center rounded-xl bg-marca-50 text-marca-600 dark:bg-marca-400/10 dark:text-marca-300"><UserX className="size-5" /></span>
+        <div><h1 className="text-xl">Cobertura de hoy</h1><p className="text-sm text-zinc-500">Faltas y turnos de tu zona</p></div>
+      </div>
+      <h2 className="flex items-center gap-2 text-base">Faltas abiertas <Badge tono={(faltas?.length ?? 0) > 0 ? 'rojo' : 'verde'}>{faltas?.length ?? 0}</Badge></h2>
+      {(faltas ?? []).length === 0 && <Vacio icono={ShieldCheck} titulo="Todo cubierto">No hay faltas sin cubrir.</Vacio>}
       {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
       {(faltas as any[] ?? []).map((f) => (
-        <div key={f.id} className="card space-y-2 border-red-300">
+        <div key={f.id} className="card space-y-2 ring-1 ring-red-200 dark:ring-red-500/30">
           <div className="flex justify-between"><strong>{f.sitios?.nombre}</strong><Estado valor={f.estado} /></div>
           <div className="text-sm">{nombreEmpleado(f.empleados) || 'Vacante'} · {hora(f.turnos?.inicio, tz)}–{hora(f.turnos?.fin, tz)}</div>
           {faltaSel === f.id ? (
@@ -46,15 +50,15 @@ export default async function Cobertura({ searchParams }: { searchParams: Promis
                 </li>
               ))}
             </ul>
-          ) : <Link href={`/campo/cobertura?falta=${f.id}`} className="btn-secundario block text-center">Buscar cubrefaltas</Link>}
+          ) : <Link href={`/campo/cobertura?falta=${f.id}`} className="btn-primario w-full"><Search className="size-4" />Buscar cubrefaltas</Link>}
         </div>
       ))}
-      <h2>Turnos de hoy</h2>
+      <h2 className="pt-2 text-base">Turnos de hoy</h2>
       <ul className="space-y-1">
         {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
         {(turnos as any[] ?? []).map((t) => (
           <li key={t.id} className="card flex items-center justify-between py-2 text-sm">
-            <span>{hora(t.inicio, tz)}–{hora(t.fin, tz)} · {t.sitios?.nombre}<br /><span className="muted">{nombreEmpleado(t.empleados) || 'Vacante'}</span></span>
+            <span><span className="font-mono tabular-nums">{hora(t.inicio, tz)}–{hora(t.fin, tz)}</span> · {t.sitios?.nombre}<br /><span className="muted">{nombreEmpleado(t.empleados) || 'Vacante'}</span></span>
             <Estado valor={t.estado} />
           </li>
         ))}
