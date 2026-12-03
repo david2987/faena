@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Debe coincidir con el nombre del Worker en Cloudflare (Workers & Pages → faena)
+  "name": "faena",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [
+    {
+      // Auto-referencia que usa OpenNext para la caché: el service debe ser este mismo Worker
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "faena"
+    }
+  ],
+  "observability": { "enabled": true }
+}
