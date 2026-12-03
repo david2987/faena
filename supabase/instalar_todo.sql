@@ -3327,3 +3327,7 @@ end $$;
 
 
 commit;
+
+
+-- Que la API de Supabase vea enseguida las tablas y columnas nuevas
+notify pgrst, 'reload schema';

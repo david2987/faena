@@ -103,6 +103,7 @@ set local jornix.cargar_demo    = 'si';   -- 'si' carga datos de demostración; 
   bootstrap,
   `\n-- #####################################################################\n-- seed.sql (datos de demostración)\n-- #####################################################################\n${seed}`,
   '\ncommit;\n',
+  "\n-- Que la API de Supabase vea enseguida las tablas y columnas nuevas\nnotify pgrst, 'reload schema';\n",
 ];
 
 const salida = join(raiz, 'supabase/instalar_todo.sql');
