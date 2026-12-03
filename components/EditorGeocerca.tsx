@@ -1,4 +1,5 @@
 'use client';
+import { LocateFixed } from 'lucide-react';
 import { useState } from 'react';
 import { variantesDireccion } from '@/lib/domain/direccion';
 import { Mapa } from './Mapa';
@@ -11,6 +12,38 @@ export function EditorGeocerca({ lat: lat0, lng: lng0, radio: radio0, direccion:
   const [direccion, setDireccion] = useState(dir0 ?? '');
   const [buscando, setBuscando] = useState(false);
   const [aviso, setAviso] = useState<{ tono: 'ok' | 'ambar' | 'rojo'; texto: string } | null>(null);
+
+  /** Parado en el lugar: toma el GPS del dispositivo como centro de la geocerca. */
+  function usarMiUbicacion() {
+    if (!('geolocation' in navigator)) {
+      setAviso({ tono: 'rojo', texto: 'Este dispositivo no permite obtener la ubicación.' });
+      return;
+    }
+    setBuscando(true);
+    setAviso({ tono: 'ambar', texto: 'Obteniendo tu ubicación…' });
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const { latitude, longitude, accuracy } = pos.coords;
+        setLat(Number(latitude.toFixed(7)));
+        setLng(Number(longitude.toFixed(7)));
+        const prec = Math.round(accuracy);
+        setAviso(prec > 50
+          ? { tono: 'ambar', texto: `Ubicación tomada con poca precisión (±${prec} m). Si podés, salí al aire libre y volvé a tocar el botón, o ajustá el punto en el mapa.` }
+          : { tono: 'ok', texto: `Ubicación tomada (±${prec} m). Revisá el punto en el mapa y guardá el sitio.` });
+        setBuscando(false);
+      },
+      (err) => {
+        setAviso({
+          tono: 'rojo',
+          texto: err.code === err.PERMISSION_DENIED
+            ? 'No diste permiso de ubicación. Habilitalo para este sitio en el navegador y volvé a intentar.'
+            : 'No se pudo obtener la ubicación. Activá el GPS y volvé a intentar.',
+        });
+        setBuscando(false);
+      },
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
+    );
+  }
 
   async function buscar() {
     const variantes = variantesDireccion(direccion);
@@ -53,6 +86,9 @@ export function EditorGeocerca({ lat: lat0, lng: lng0, radio: radio0, direccion:
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); buscar(); } }} placeholder="Calle, número, ciudad" />
           <button type="button" className="btn-secundario mt-1" onClick={buscar} disabled={buscando}>{buscando ? '…' : 'Buscar'}</button>
         </div>
+        <button type="button" className="btn-fantasma btn-chico mt-1" onClick={usarMiUbicacion} disabled={buscando}>
+          <LocateFixed className="size-4" /> Usar mi ubicación actual
+        </button>
         {aviso && (
           <p className={`mt-1 text-sm ${aviso.tono === 'ok' ? 'text-marca-700 dark:text-marca-400' : aviso.tono === 'ambar' ? 'text-amber-700 dark:text-amber-400' : 'text-red-600 dark:text-red-400'}`}>
             {aviso.texto}
