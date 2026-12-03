@@ -1,0 +1,180 @@
+---
+name: jornix
+description: Conocimiento completo del producto Jornix (ex "Faena"), sistema de gestión operativa multi-empresa para PyMEs de servicios — fichaje con geocerca y selfie, turnos, faltas y cubrefaltas, horas y prenómina, pedidos/stock/compras, checklists, recorridos, reclamos por QR, cotizador, CRM, roles y 37 permisos. Usar SIEMPRE que se trabaje en este repositorio (Next.js 15 + Supabase) o se pregunte por reglas de negocio, modelo de datos, permisos, cálculos de horas/prenómina/cotizador o cómo agregar un módulo o sección.
+---
+
+# Jornix — conocimiento del proyecto
+
+Jornix es un sistema de gestión operativa para PyMEs con personal en sitios de clientes
+(limpieza, seguridad, mantenimiento, construcción, servicios técnicos, logística, facilities).
+Fuente original: `Faena-Funcionalidades.pdf` (dossier de producto). Documentación extensa
+para humanos: `README.md`. Estado de implementación por módulo: `docs/ESTADO.md`.
+
+**Principio rector:** *"Una entrada que no se marcó en el sitio no es una asistencia: es un
+mensaje."* El dato se carga una sola vez y todo (mapa, cobertura, checklist, stock,
+prenómina) se deriva de él. Toda acción se verifica en el servidor contra empresa, permiso
+y zona. Nunca confiar en el cliente.
+
+## 1. Superficies (4) y rutas
+
+| Superficie | Ruta | Login | Roles |
+|---|---|---|---|
+| App de campo (PWA, offline) | `/campo` | celular + PIN 6 dígitos (`{celular}@campo.jornix.app` / PIN) | supervisor, encargado, operario |
+| Panel de oficina | `/panel` | email + contraseña | direccion, operaciones, administracion, deposito, comercial |
+| Portal de cliente | `/portal` | email | cliente (sólo sus reclamos) |
+| Reclamos públicos por QR | `/r/[token]` | ninguno | público; rate limit por sitio |
+
+## 2. Panel: 22 secciones en 6 áreas
+
+Definidas en `lib/navegacion.ts` (fuente única; cada sección declara el permiso requerido):
+
+- **Operación:** dirección, mapa, asistencia, turnos, ausencias (y cobertura), horas
+- **Administración:** prenomina, personal
+- **Materiales:** pedidos, stock, catalogo, compras
+- **Calidad:** checklists, recorridos, reclamos
+- **Comercial:** clientes (y sitios), cotizador, prospectos
+- **Empresa:** reportes, usuarios (y roles), auditoria, configuracion
+
+Regla de UI: **lo que el rol no puede hacer, no se le muestra** (filtrar menú y botones con
+`puede(perfil, 'permiso')`), pero la seguridad real está en RLS/funciones SQL.
+
+## 3. Roles (9) y permisos (37 en 13 módulos)
+
+Catálogo único en `lib/domain/permisos.ts` (espejado en `supabase/migrations/0009_permisos.sql`). Si se agrega
+un permiso, actualizar ambos y el test `permisos.test.ts` (que verifica 37/13 — ajustarlo
+conscientemente).
+
+| Módulo | Permisos |
+|---|---|
+| panel | panel.ver, mapa.ver |
+| asistencia | fichaje.marcar, asistencia.ver, asistencia.corregir |
+| turnos | turnos.ver, turnos.gestionar |
+| ausencias | ausencias.ver, cobertura.asignar, licencias.solicitar, licencias.aprobar |
+| horas | horas.ver |
+| prenomina | prenomina.ver, prenomina.generar, prenomina.validar |
+| personal | personal.ver, personal.gestionar |
+| pedidos | pedidos.crear, pedidos.ver, pedidos.aprobar, pedidos.entregar |
+| stock | stock.ver, stock.mover, catalogo.gestionar |
+| compras | compras.gestionar |
+| calidad | checklists.ejecutar, checklists.gestionar, recorridos.gestionar, reclamos.ver, reclamos.gestionar |
+| comercial | clientes.gestionar, cotizador.usar, prospectos.gestionar |
+| administracion | reportes.ver, usuarios.gestionar, auditoria.ver, configuracion.gestionar |
+
+Roles: `direccion` (todo), `operaciones`, `administracion` (RRHH), `deposito`, `comercial`
+(superficie panel); `supervisor` (campo, alcance zona), `encargado`, `operario` (campo,
+alcance propio); `cliente` (portal). Cada rol tiene `superficie` (panel|campo|portal) y
+`alcance` (empresa|zona|propio). Roles nuevos se crean por empresa sin tocar código.
+
+## 4. Reglas de negocio críticas
+
+### Fichaje (`registrar_fichaje()` en SQL; pre-chequeo en `lib/domain/geo.ts`)
+- Tipos: `entrada`, `salida`, `pausa_inicio`, `pausa_fin`.
+- Hora = `now()` del servidor. Offline: se acepta `hora_dispositivo` sólo si está dentro de
+  `ventana_sin_senal_h` (def. 72 h) → marcado `sin_senal` y `observado`; fuera → `rechazado`.
+- Turno del momento: desde 2 h antes del inicio hasta 4 h después del fin.
+- Sitios habilitados por persona (`empleado_sitios`); si no tiene, el más cercano de la empresa.
+- Geocerca: círculo (Haversine, radio 20 m – 5 km) o polígono (ray casting).
+- Resultado: **válido** (dentro, selfie, secuencia ok → turno `en_curso`/`completado`),
+  **observado** (GPS > precisión máx., entrada sobre entrada, salida sin entrada, fuera de
+  geocerca con `permitir_fuera_geocerca`, sin señal), **rechazado** (fuera del sitio con
+  distancia en metros, sin selfie si se exige, sin legajo, sin permiso, offline vencido).
+- Selfie en vivo (cámara frontal, nunca galería), comprimida a 640 px, en bucket privado.
+- **Inmutable:** trigger bloquea UPDATE/DELETE. Corrección = nuevo registro con
+  `corrige_id`, `motivo_correccion` obligatorio y autor.
+
+### Horas (`lib/domain/horas.ts`) — todo en la zona horaria del SITIO
+- Trabajadas = Σ(entrada→salida) − pausas fichadas; si no hubo pausa fichada, − pausa planificada.
+- Extra = trabajado − duración del turno (o `jornada_normal_min` si no hay turno), mínimo 0.
+- Nocturnas = minutos dentro de la franja (def. 21:00–06:00), cruzando medianoche.
+- Feriado = minutos trabajados en fechas de `feriados`.
+- Retardo = entrada − inicio turno, sólo si > `tolerancia_min` (def. 5); si supera, cuenta completo.
+- Salida anticipada = fin turno − salida (si > 0). Entrada sin salida → `incompleta`.
+
+### Prenómina (`lib/domain/prenomina.ts`)
+- Períodos semanal/quincenal/mensual/libre. Modalidades `hora`, `jornal`, `mensual`.
+- Básico + extras (recargo % por persona, def. 50) + adicional nocturno + feriado (def. 100).
+- Mensual: descuenta retardos (valor minuto = sueldo / (días hábiles × jornada)) y faltas
+  injustificadas; licencia paga aprobada NO descuenta.
+- Bonos y descuentos manuales. No incluye retenciones/aportes (es estimado).
+- `borrador` → `validada` (permiso `prenomina.validar`): trigger congela para siempre.
+
+### Faltas y cobertura
+- `pg_cron` cada 5 min ejecuta `detectar_faltas()`: turnos `planificado` sin entrada pasada
+  `inicio + tolerancia` → falta `abierta` con `vence_en = inicio + ventana_cobertura_min`.
+- Sugerir cubrefaltas: empleados `es_cubrefaltas`, que conozcan el sitio (habilitados o con
+  turnos previos), sin turno superpuesto. Asignar crea turno `es_cobertura` y cierra la falta.
+- Licencia aprobada → turnos del rango pasan a `cobertura` (vacantes a cubrir).
+
+### Materiales
+- Pedido: `pendiente → aprobado → parcial → entregado`, o `rechazado`/`cancelado`.
+  Numeración por empresa (`siguiente_numero(empresa,'pedido')`).
+- Entrega (`entregar_pedido()`): elige depósito, total/parcial, firma + nombre de quien
+  recibe → movimientos `consumo` imputados al sitio → remito.
+- `stock_movimientos` inmutable; `stock_existencias` mantenida por trigger; rechaza negativo
+  salvo `stock_permite_negativo`. Costo unitario se actualiza con cada recepción de compra.
+- Contratado vs entregado por sitio y mes (`sitio_contratado`).
+
+### Calidad
+- Checklist carga rápida: una línea por tarea, `Área: tarea *` (asterisco = foto obligatoria).
+  `lib/domain/checklist.ts::parsearCargaRapida`. No se cierra con tareas/fotos pendientes.
+- Recorrido: puntos cumple/no cumple + observación + foto; % cumplimiento automático;
+  cierre con firma y nombre del cliente → congelado (trigger).
+- Reclamos: estados `abierto`, `en_proceso`, `resuelto`, `fuera_alcance` (excluido de
+  promedios). Relojes `primera_respuesta_en` y `resuelto_en`. Alta pública vía
+  `crear_reclamo_publico(qr_token, ...)` con límite por sitio/hora.
+
+### Cotizador (`lib/domain/cotizador.ts`)
+- Entrada: personas, horas/día, días/semana, días fin de semana, % nocturno, materiales,
+  equipos y otros por mes. Horas/mes = personas × h/día × (días/sem + finde) × 4,33.
+- Parámetros versionados (`cotizador_parametros`): editar = nueva versión; la cotización
+  guarda `parametros_version`. Desglose: salarios y adicionales; aguinaldo/cargas/ART;
+  uniformes y transporte; materiales y equipos; supervisión y estructura; margen e IVA.
+
+## 5. Arquitectura y convenciones de código
+
+- **Stack:** Next.js 15 App Router, React 19, TypeScript estricto, Server Actions,
+  Tailwind 4 (dark mode por clase `dark`), Supabase (Postgres + RLS + Realtime + pg_cron +
+  Storage), MapLibre + OpenFreeMap, ExcelJS en el navegador, PDF por `window.print()` con
+  CSS `@media print`, despliegue en Cloudflare Workers (OpenNext).
+- `lib/domain/` = lógica **pura** sin imports de Next/Supabase, con `*.test.ts` (Vitest).
+  Cualquier regla de cálculo nueva va acá con su test.
+- `lib/supabase/server.ts` (sesión del usuario, respeta RLS) para casi todo.
+  `lib/supabase/admin.ts` (service role) SOLO para: alta de usuarios, formulario QR público,
+  cron. Nunca importarlo desde un componente cliente.
+- `lib/auth.ts`: `getPerfil()`, `requirePermiso('x.y')` en cada page/action del panel.
+- Server Actions en `app/**/actions.ts`, validar input con `zod`, devolver
+  `{ ok: true } | { ok: false, error }`, luego `revalidatePath`.
+- Operaciones con varias escrituras o reglas de evidencia → función SQL `security definer`
+  que re-verifica `tiene_permiso()` y `auth_empresa_id()`; la action sólo la invoca vía `rpc`.
+- Migraciones: `supabase/migrations/NNNN_descripcion.sql`, nunca editar una ya aplicada;
+  crear una nueva. Toda tabla nueva: `empresa_id uuid not null`, RLS habilitado, policy con
+  `empresa_id = auth_empresa_id() and tiene_permiso(...)`, trigger de auditoría.
+- Textos de UI en español rioplatense neutro ("fichar", "cubrefaltas", "legajo").
+- Fechas: guardar `timestamptz` en UTC; mostrar/calcular en `sitios.zona_horaria`
+  (helpers en `lib/domain/tz.ts`).
+- Archivos: bucket privado `evidencias`, ruta `{empresa_id}/{tipo}/{uuid}.jpg`, servir con
+  `createSignedUrl(path, 3600)`.
+
+## 6. Cómo agregar una sección al panel
+
+1. Agregar entrada en `lib/navegacion.ts` (área, slug, título, permiso).
+2. Si requiere permiso nuevo: `lib/domain/permisos.ts` + migración que lo inserte y lo
+   asigne a roles + actualizar tabla del README.
+3. Crear `app/panel/<slug>/page.tsx` (Server Component) con `await requirePermiso(...)`.
+4. Mutaciones en `app/panel/<slug>/actions.ts`.
+5. Tabla(s) nuevas → migración con RLS + auditoría.
+6. Actualizar `docs/ESTADO.md`.
+
+## 7. Comandos
+
+```
+npm run dev        # http://localhost:3000
+npm test           # vitest (lib/domain)
+npm run typecheck
+npm run build
+npm run bootstrap -- --empresa "X" --email a@b.com --password "..."
+```
+
+Entorno: `.env.local` con `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
+`SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_APP_URL`.
+No hay Docker en la máquina de desarrollo original: la base es Supabase en la nube.

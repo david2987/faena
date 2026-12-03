@@ -1,0 +1,43 @@
+-- =====================================================================
+-- Jornix · 0009 · Catálogo de permisos (37). Espejo de lib/domain/permisos.ts
+-- Debe ejecutarse antes de crear empresas (crear_roles_por_defecto los asigna).
+-- =====================================================================
+insert into public.permisos (clave, modulo, descripcion) values
+  ('panel.ver', 'panel', 'Ver el panel de dirección'),
+  ('mapa.ver', 'panel', 'Ver el mapa en vivo'),
+  ('fichaje.marcar', 'asistencia', 'Fichar entrada, salida y pausas'),
+  ('asistencia.ver', 'asistencia', 'Ver asistencia y fichajes'),
+  ('asistencia.corregir', 'asistencia', 'Corregir fichajes con motivo'),
+  ('turnos.ver', 'turnos', 'Ver turnos'),
+  ('turnos.gestionar', 'turnos', 'Crear y modificar turnos'),
+  ('ausencias.ver', 'ausencias', 'Ver faltas y licencias'),
+  ('cobertura.asignar', 'ausencias', 'Asignar cubrefaltas'),
+  ('licencias.solicitar', 'ausencias', 'Solicitar licencias'),
+  ('licencias.aprobar', 'ausencias', 'Aprobar o rechazar licencias'),
+  ('horas.ver', 'horas', 'Ver horas trabajadas'),
+  ('prenomina.ver', 'prenomina', 'Ver prenóminas'),
+  ('prenomina.generar', 'prenomina', 'Generar y ajustar prenóminas'),
+  ('prenomina.validar', 'prenomina', 'Validar (congelar) prenóminas'),
+  ('personal.ver', 'personal', 'Ver legajos'),
+  ('personal.gestionar', 'personal', 'Alta y edición de personal'),
+  ('pedidos.crear', 'pedidos', 'Pedir materiales'),
+  ('pedidos.ver', 'pedidos', 'Ver pedidos'),
+  ('pedidos.aprobar', 'pedidos', 'Aprobar o rechazar pedidos'),
+  ('pedidos.entregar', 'pedidos', 'Entregar pedidos con remito'),
+  ('stock.ver', 'stock', 'Ver stock y depósitos'),
+  ('stock.mover', 'stock', 'Registrar movimientos de stock'),
+  ('catalogo.gestionar', 'stock', 'Gestionar catálogo y depósitos'),
+  ('compras.gestionar', 'compras', 'Proveedores, órdenes y recepciones'),
+  ('checklists.ejecutar', 'calidad', 'Completar checklists'),
+  ('checklists.gestionar', 'calidad', 'Gestionar plantillas de checklist'),
+  ('recorridos.gestionar', 'calidad', 'Realizar recorridos de supervisión'),
+  ('reclamos.ver', 'calidad', 'Ver reclamos'),
+  ('reclamos.gestionar', 'calidad', 'Atender reclamos'),
+  ('clientes.gestionar', 'comercial', 'Clientes, sitios y geocercas'),
+  ('cotizador.usar', 'comercial', 'Cotizar y emitir propuestas'),
+  ('prospectos.gestionar', 'comercial', 'Gestionar prospectos (CRM)'),
+  ('reportes.ver', 'administracion', 'Ver y exportar reportes'),
+  ('usuarios.gestionar', 'administracion', 'Usuarios, roles y permisos'),
+  ('auditoria.ver', 'administracion', 'Ver la auditoría'),
+  ('configuracion.gestionar', 'administracion', 'Configuración de la empresa')
+on conflict (clave) do update set modulo = excluded.modulo, descripcion = excluded.descripcion;

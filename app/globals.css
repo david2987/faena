@@ -1,0 +1,45 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-marca-50: #eef7f3;
+  --color-marca-100: #d5ede2;
+  --color-marca-500: #1f9d6b;
+  --color-marca-600: #168056;
+  --color-marca-700: #116646;
+  --color-marca-900: #0b3d2b;
+  --color-marca-950: #072a1d;
+  --color-tinta: #0f1a17;
+  --font-sans: ui-sans-serif, system-ui, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+@layer base {
+  html { -webkit-tap-highlight-color: transparent; }
+  body { @apply bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100 antialiased; }
+  h1 { @apply text-2xl font-semibold tracking-tight; }
+  h2 { @apply text-lg font-semibold; }
+  a { @apply text-inherit; }
+  table { @apply w-full text-sm; }
+  th { @apply text-left font-medium text-zinc-500 dark:text-zinc-400 px-3 py-2 border-b border-zinc-200 dark:border-zinc-800 whitespace-nowrap; }
+  td { @apply px-3 py-2 border-b border-zinc-100 dark:border-zinc-900 align-top; }
+  label { @apply block text-sm font-medium text-zinc-700 dark:text-zinc-300; }
+}
+
+@utility card { @apply rounded-xl border border-zinc-200 bg-white p-4 shadow-sm dark:border-zinc-800 dark:bg-zinc-900; }
+@utility input { @apply mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm outline-none focus:border-marca-500 focus:ring-2 focus:ring-marca-100 dark:border-zinc-700 dark:bg-zinc-900 dark:focus:ring-marca-700; }
+@utility btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50; }
+@utility btn-primario { @apply btn bg-marca-600 text-white hover:bg-marca-700; }
+@utility btn-secundario { @apply btn border border-zinc-300 bg-white hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:hover:bg-zinc-800; }
+@utility btn-peligro { @apply btn bg-red-600 text-white hover:bg-red-700; }
+@utility btn-chico { @apply px-2 py-1 text-xs; }
+@utility badge { @apply inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium whitespace-nowrap; }
+@utility muted { @apply text-sm text-zinc-500 dark:text-zinc-400; }
+@utility tabla-wrap { @apply overflow-x-auto rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900; }
+
+@media print {
+  .no-print { display: none !important; }
+  body { background: white !important; color: black !important; }
+  .card, .tabla-wrap { border: 1px solid #ddd !important; box-shadow: none !important; }
+  .print-area { padding: 0 !important; margin: 0 !important; }
+}

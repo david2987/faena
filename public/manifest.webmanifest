@@ -1,0 +1,15 @@
+{
+  "name": "Jornix · Campo",
+  "short_name": "Jornix",
+  "description": "Fichaje con geolocalización, tareas, pedidos y horas.",
+  "start_url": "/campo",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#168056",
+  "lang": "es",
+  "icons": [
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
