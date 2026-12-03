@@ -2,7 +2,7 @@
 -- Jornix · Instalación completa en un solo script
 -- ---------------------------------------------------------------------
 -- GENERADO por scripts/armar-sql-unico.mjs — no editar a mano salvo la
--- configuración de abajo. Contiene: 0001_base.sql, 0002_personal_clientes.sql, 0003_operacion.sql, 0004_prenomina.sql, 0005_materiales.sql, 0006_calidad.sql, 0007_comercial.sql, 0008_sistema.sql, 0009_permisos.sql, 0010_fix_rls_sitios.sql,
+-- configuración de abajo. Contiene: 0001_base.sql, 0002_personal_clientes.sql, 0003_operacion.sql, 0004_prenomina.sql, 0005_materiales.sql, 0006_calidad.sql, 0007_comercial.sql, 0008_sistema.sql, 0009_permisos.sql, 0010_fix_rls_sitios.sql, 0011_usuarios.sql,
 -- el alta de la empresa con su usuario de Dirección y los datos de demo.
 --
 -- Uso: Supabase → SQL Editor → pegar TODO el archivo → Run.
@@ -2234,6 +2234,31 @@ select public._policies('pedidos', array['pedidos.ver','pedidos.aprobar','pedido
 select public._policies('checklist_ejecuciones', array['checklists.gestionar','reportes.ver','panel.ver'], null, 'sitio_id');
 select public._policies('recorridos', array['recorridos.gestionar','reportes.ver','panel.ver'], array['recorridos.gestionar'], 'sitio_id');
 select public._policies('reclamos', array['reclamos.ver','reclamos.gestionar','panel.ver','reportes.ver'], array['reclamos.gestionar'], 'sitio_id');
+
+
+-- #####################################################################
+-- 0011_usuarios.sql
+-- #####################################################################
+-- =====================================================================
+-- 0011 · Alta de usuarios robusta
+-- Busca un usuario de Auth por email para que el panel pueda:
+--   * recuperar usuarios "huérfanos" (creados en Auth cuando falló el alta del
+--     perfil), que antes bloqueaban para siempre ese email o celular;
+--   * avisar con un mensaje claro si el email/celular ya está en uso.
+-- Sólo la usa el service role (lib/usuarios.ts); nunca un usuario logueado.
+-- =====================================================================
+
+create or replace function public.usuario_auth_por_email(p_email text)
+returns table (id uuid, perfil_empresa_id uuid, perfil_empleado_id uuid, perfil_nombre text)
+language sql stable security definer set search_path = public, auth as $$
+  select u.id, p.empresa_id, p.empleado_id, p.nombre
+    from auth.users u
+    left join public.perfiles p on p.id = u.id
+   where lower(u.email) = lower(trim(p_email))
+   limit 1
+$$;
+revoke all on function public.usuario_auth_por_email(text) from public, anon, authenticated;
+grant execute on function public.usuario_auth_por_email(text) to service_role;
 
 
 -- =====================================================================

@@ -36,7 +36,7 @@ export default async function Usuarios({ searchParams }: { searchParams: Promise
                   <td>
                     <FormAccion accion={actualizarUsuario} className="flex flex-wrap items-center gap-2" boton="Guardar" botonClase="btn-secundario btn-chico">
                       <input type="hidden" name="id" value={u.id} />
-                      <select name="rol_id" defaultValue={rol?.id} className="input w-48">{(roles ?? []).map((r) => <option key={r.id} value={r.id}>{r.nombre}</option>)}</select>
+                      <select name="rol_id" defaultValue={rol?.id} className="input w-48">{(roles ?? []).filter((r) => !rol?.superficie || r.superficie === rol.superficie).map((r) => <option key={r.id} value={r.id}>{r.nombre}</option>)}</select>
                       <label className="flex items-center gap-1 font-normal"><input type="checkbox" name="activo" defaultChecked={u.activo} /> Activo</label>
                       {rol?.alcance === 'zona' && <span className="flex flex-wrap gap-2">{(zonas ?? []).map((z) => <label key={z.id} className="flex items-center gap-1 text-xs font-normal"><input type="checkbox" name="zonas" value={z.id} defaultChecked={zs.has(z.id)} />{z.nombre}</label>)}</span>}
                     </FormAccion>

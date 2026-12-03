@@ -2,9 +2,9 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { z } from 'zod';
-import { errorDe, requirePermiso, type Resultado } from '@/lib/auth';
-import { createAdminClient } from '@/lib/supabase/admin';
+import { DOMINIO_CAMPO, errorDe, requirePermiso, type Resultado } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
+import { altaUsuario } from '@/lib/usuarios';
 
 type R = Resultado<unknown>;
 
@@ -97,19 +97,23 @@ export async function crearUsuarioPortal(_: R | null, fd: FormData): Promise<R> 
   const perfil = await requirePermiso('clientes.gestionar');
   const email = String(fd.get('email') ?? '').trim().toLowerCase();
   const password = String(fd.get('password') ?? '');
-  const clienteId = String(fd.get('cliente_id'));
+  const clienteId = String(fd.get('cliente_id') ?? '');
   if (!email.includes('@')) return { ok: false, error: 'Email inválido' };
+  if (email.endsWith(`@${DOMINIO_CAMPO}`)) return { ok: false, error: 'Ese dominio está reservado para la app de campo' };
   if (password.length < 8) return { ok: false, error: 'La contraseña debe tener al menos 8 caracteres' };
   const supabase = await createClient();
-  const { data: rol } = await supabase.from('roles').select('id').eq('clave', 'cliente').single();
+  // Ambos pasan por RLS: el cliente y el rol tienen que ser de esta empresa
+  const [{ data: cliente }, { data: rol }] = await Promise.all([
+    supabase.from('clientes').select('id').eq('id', clienteId).maybeSingle(),
+    supabase.from('roles').select('id').eq('clave', 'cliente').eq('superficie', 'portal').maybeSingle(),
+  ]);
+  if (!cliente) return { ok: false, error: 'Cliente inexistente' };
   if (!rol) return { ok: false, error: 'No existe el rol Cliente' };
-  const admin = createAdminClient();
-  const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
-  if (error) return { ok: false, error: errorDe(error) };
-  const { error: e2 } = await admin.from('perfiles').insert({
-    id: data.user.id, empresa_id: perfil.empresa_id, rol_id: rol.id, nombre: String(fd.get('nombre') || email), email, cliente_id: clienteId,
+  const r = await altaUsuario({
+    email, password,
+    perfil: { empresa_id: perfil.empresa_id, rol_id: rol.id, nombre: String(fd.get('nombre') ?? '').trim() || email, email, cliente_id: cliente.id },
   });
-  if (e2) return { ok: false, error: errorDe(e2) };
+  if (!r.ok) return r;
   revalidatePath(`/panel/clientes/${clienteId}`);
   return { ok: true, mensaje: 'Usuario del portal creado' };
 }
