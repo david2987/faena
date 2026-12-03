@@ -6,6 +6,7 @@ import { emailDeCelular, errorDe, requirePermiso, type Resultado } from '@/lib/a
 import { subirArchivo } from '@/lib/storage';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
+import { actualizarAcceso, altaUsuario } from '@/lib/usuarios';
 
 type R = Resultado<unknown>;
 const num = z.coerce.number().min(0).default(0);
@@ -111,30 +112,36 @@ export async function darAccesoCampo(_: R | null, fd: FormData): Promise<R> {
 
   const supabase = await createClient();
   const [{ data: emp }, { data: rol }] = await Promise.all([
-    supabase.from('empleados').select('id, nombre, apellido').eq('id', empleadoId).single(),
-    supabase.from('roles').select('id, superficie').eq('id', rolId).single(),
+    supabase.from('empleados').select('id, nombre, apellido, estado').eq('id', empleadoId).maybeSingle(),
+    supabase.from('roles').select('id, superficie').eq('id', rolId).maybeSingle(),
   ]);
-  if (!emp || !rol) return { ok: false, error: 'Datos inválidos' };
-  if (rol.superficie !== 'campo') return { ok: false, error: 'El rol debe ser de campo' };
+  if (!emp) return { ok: false, error: 'Legajo inexistente' };
+  if (emp.estado === 'baja') return { ok: false, error: 'El legajo está dado de baja' };
+  if (!rol || rol.superficie !== 'campo') return { ok: false, error: 'Elegí un rol de campo' };
 
   const admin = createAdminClient();
   const email = emailDeCelular(celular);
-  const { data: existente } = await admin.from('perfiles').select('id, empresa_id').eq('empleado_id', empleadoId).maybeSingle();
-  let userId = existente?.id as string | undefined;
-  if (userId) {
-    const { error } = await admin.auth.admin.updateUserById(userId, { email, password: pin, email_confirm: true });
+  const nombre = `${emp.nombre} ${emp.apellido}`;
+  const enUso = 'Ese celular ya lo usa otra persona';
+  const { data: existente, error: eBuscar } = await admin
+    .from('perfiles').select('id').eq('empresa_id', perfil.empresa_id).eq('empleado_id', empleadoId).maybeSingle();
+  if (eBuscar) return { ok: false, error: errorDe(eBuscar) };
+
+  if (existente) {
+    // Ya tenía acceso: nuevo celular y/o PIN, rol actualizado
+    const r = await actualizarAcceso({ id: existente.id, email, password: pin, enUso });
+    if (!r.ok) return r;
+    const { error } = await admin.from('perfiles')
+      .update({ rol_id: rol.id, nombre, telefono: celular, activo: true }).eq('id', existente.id);
     if (error) return { ok: false, error: errorDe(error) };
   } else {
-    const { data, error } = await admin.auth.admin.createUser({ email, password: pin, email_confirm: true, user_metadata: { empleado_id: empleadoId } });
-    if (error) return { ok: false, error: error.message.includes('already') ? 'Ese celular ya tiene un usuario' : errorDe(error) };
-    userId = data.user.id;
+    const r = await altaUsuario({
+      email, password: pin, enUso, metadata: { empleado_id: empleadoId },
+      perfil: { empresa_id: perfil.empresa_id, rol_id: rol.id, nombre, telefono: celular, empleado_id: empleadoId },
+    });
+    if (!r.ok) return r;
   }
-  const { error } = await admin.from('perfiles').upsert({
-    id: userId, empresa_id: perfil.empresa_id, rol_id: rolId, nombre: `${emp.nombre} ${emp.apellido}`,
-    telefono: celular, empleado_id: empleadoId, activo: true,
-  });
-  if (error) return { ok: false, error: errorDe(error) };
   await supabase.from('empleados').update({ telefono: celular }).eq('id', empleadoId);
   revalidatePath(`/panel/personal/${empleadoId}`);
-  return { ok: true, mensaje: 'Acceso a la app de campo listo' };
+  return { ok: true, mensaje: existente ? 'Acceso actualizado: el nuevo PIN ya funciona' : 'Acceso a la app de campo listo' };
 }
