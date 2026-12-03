@@ -1,23 +1,31 @@
 'use client';
-import { CheckCircle2, Coffee, Loader2, LogIn, LogOut, MapPin, Play, RotateCcw, WifiOff, XCircle, AlertTriangle, type LucideIcon } from 'lucide-react';
+import { CheckCircle2, Coffee, Loader2, LogIn, LogOut, MapPin, Play, QrCode, RotateCcw, WifiOff, XCircle, AlertTriangle, type LucideIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Camara } from '@/components/Camara';
+import { esPausa, pideSelfie, pideUbicacion, type ModoSelfie, type TipoFichaje } from '@/lib/domain/fichaje';
 import { evaluarGeocerca, formatearDistancia, sitioMasCercano, type SitioGeo } from '@/lib/domain/geo';
 import { MOTIVOS_FICHAJE } from '@/lib/formato';
 import { enviarOEncolar, nuevoIdLocal } from '@/lib/offline';
 
-type Tipo = 'entrada' | 'salida' | 'pausa_inicio' | 'pausa_fin';
-interface Sitio extends SitioGeo { id: string; nombre: string }
+type Tipo = TipoFichaje;
+export interface Sitio extends SitioGeo { id: string; nombre: string }
 
 const ETIQUETA: Record<Tipo, string> = { entrada: 'Marcar entrada', salida: 'Marcar salida', pausa_inicio: 'Iniciar pausa', pausa_fin: 'Terminar pausa' };
 const ICONO: Record<Tipo, LucideIcon> = { entrada: LogIn, salida: LogOut, pausa_inicio: Coffee, pausa_fin: Play };
 
-export function Fichar({ ultimo, sitioTurno, sitios, empresaId, precisionMax, exigirSelfie }: {
-  ultimo: Tipo | null; sitioTurno: Sitio | null; sitios: Sitio[]; empresaId: string; precisionMax: number; exigirSelfie: boolean;
+/**
+ * Fichaje del operario. Entrada: QR + GPS + selfie · Salida: QR + GPS · Pausas: un botón.
+ * Con `qr` (se abrió desde el QR pegado en el sitio) el sitio es el del QR.
+ * Sin señal se guarda en el teléfono y la oficina lo revisa.
+ */
+export function Fichar({ ultimo, sitioTurno, sitios, empresaId, precisionMax, selfieModo, exigirQr, qr }: {
+  ultimo: Tipo | null; sitioTurno: Sitio | null; sitios: Sitio[]; empresaId: string; precisionMax: number;
+  selfieModo: ModoSelfie; exigirQr: boolean; qr?: { token: string; sitio: Sitio } | null;
 }) {
   const router = useRouter();
   const [tipo, setTipo] = useState<Tipo | null>(null);
+  const [online, setOnline] = useState(true);
   const [paso, setPaso] = useState<'gps' | 'selfie' | 'confirmar' | 'enviando' | 'listo'>('gps');
   const [pos, setPos] = useState<GeolocationPosition | null>(null);
   const [gpsError, setGpsError] = useState<string | null>(null);
@@ -26,6 +34,21 @@ export function Fichar({ ultimo, sitioTurno, sitios, empresaId, precisionMax, ex
   const watch = useRef<number | null>(null);
 
   const acciones: Tipo[] = ultimo === 'entrada' || ultimo === 'pausa_fin' ? ['pausa_inicio', 'salida'] : ultimo === 'pausa_inicio' ? ['pausa_fin', 'salida'] : ['entrada'];
+  const conSelfie = tipo ? pideSelfie(selfieModo, tipo) : false;
+  const conUbicacion = tipo ? pideUbicacion(tipo) : false;
+
+  useEffect(() => {
+    const act = () => setOnline(navigator.onLine);
+    act();
+    window.addEventListener('online', act);
+    window.addEventListener('offline', act);
+    return () => { window.removeEventListener('online', act); window.removeEventListener('offline', act); };
+  }, []);
+
+  function iniciar(t: Tipo) {
+    setTipo(t);
+    setPaso(pideUbicacion(t) ? 'gps' : 'confirmar');
+  }
 
   useEffect(() => {
     if (!tipo || paso !== 'gps') return;
@@ -35,9 +58,10 @@ export function Fichar({ ultimo, sitioTurno, sitios, empresaId, precisionMax, ex
   }, [tipo, paso]);
 
   const objetivo = useMemo(() => {
+    if (qr) return qr.sitio;
     if (sitioTurno) return sitioTurno;
     return pos ? sitioMasCercano(sitios, pos.coords.latitude, pos.coords.longitude) : null;
-  }, [sitioTurno, sitios, pos]);
+  }, [qr, sitioTurno, sitios, pos]);
   const geo = pos && objetivo ? evaluarGeocerca(objetivo, pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, precisionMax) : null;
   const url = useMemo(() => (selfie ? URL.createObjectURL(selfie) : null), [selfie]);
 
@@ -46,11 +70,14 @@ export function Fichar({ ultimo, sitioTurno, sitios, empresaId, precisionMax, ex
   }
 
   async function confirmar() {
-    if (!tipo || !pos) return;
+    if (!tipo || (conUbicacion && !pos)) return;
     setPaso('enviando');
     const op = {
       id: nuevoIdLocal(), tipo: 'fichaje' as const, creada: new Date().toISOString(), intentos: 0,
-      payload: { tipo, lat: pos.coords.latitude, lng: pos.coords.longitude, precision: pos.coords.accuracy },
+      payload: {
+        tipo, lat: pos?.coords.latitude ?? null, lng: pos?.coords.longitude ?? null, precision: pos?.coords.accuracy ?? null,
+        ...(qr && !esPausa(tipo) ? { qr: qr.token } : {}),
+      },
       archivos: (selfie ? { selfie } : {}) as Record<string, Blob>,
     };
     try {
@@ -67,13 +94,38 @@ export function Fichar({ ultimo, sitioTurno, sitios, empresaId, precisionMax, ex
   }
 
   if (!tipo) {
+    // Con QR obligatorio y señal, entrada/salida se hacen escaneando el QR del sitio
+    const pedirQr = exigirQr && !qr && online;
     return (
       <div className="grid gap-3">
+        {qr && (
+          <div className="flex items-center gap-2 rounded-xl bg-marca-50 px-3 py-2 text-sm text-marca-800 ring-1 ring-inset ring-marca-200 dark:bg-marca-400/10 dark:text-marca-200 dark:ring-marca-400/20">
+            <QrCode className="size-4 shrink-0" />QR de <strong>{qr.sitio.nombre}</strong>
+          </div>
+        )}
+        {!online && (
+          <div className="flex items-start gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:ring-amber-500/20">
+            <WifiOff className="mt-0.5 size-4 shrink-0" />Sin señal: podés fichar igual. Se guarda en el teléfono, se envía al volver la señal y queda para revisión de la oficina.
+          </div>
+        )}
         {acciones.map((a) => {
           const Icono = ICONO[a];
           const principal = a === 'salida' || a === 'entrada';
+          if (pedirQr && !esPausa(a)) {
+            return (
+              <div key={a} className="card space-y-3 text-center">
+                <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-marca-50 text-marca-600 dark:bg-marca-400/10 dark:text-marca-300"><QrCode className="size-7" /></span>
+                <div>
+                  <div className="text-lg font-semibold">{ETIQUETA[a]}</div>
+                  <p className="muted text-sm">Escaneá con la cámara del celular el QR pegado en el sitio.</p>
+                </div>
+                <button onClick={() => iniciar(a)} className="btn-fantasma btn-chico mx-auto">No puedo escanear: marcar sin QR (queda para revisión)</button>
+              </div>
+            );
+          }
+          const pide = [!esPausa(a) && (qr ? 'QR' : 'ubicación'), !esPausa(a) && qr && 'ubicación', pideSelfie(selfieModo, a) && 'selfie'].filter(Boolean).join(', ');
           return (
-            <button key={a} onClick={() => setTipo(a)}
+            <button key={a} onClick={() => iniciar(a)}
               className={`group relative flex items-center gap-4 overflow-hidden rounded-2xl p-4 text-left transition active:scale-[0.99] ${principal
                 ? 'bg-gradient-to-br from-marca-500 to-marca-700 text-white shadow-marca'
                 : 'bg-white text-zinc-900 shadow-suave ring-1 ring-zinc-200 dark:bg-zinc-900 dark:text-white dark:ring-white/10'}`}>
@@ -82,7 +134,7 @@ export function Fichar({ ultimo, sitioTurno, sitios, empresaId, precisionMax, ex
               </span>
               <span className="flex-1">
                 <span className="block text-lg font-semibold">{ETIQUETA[a]}</span>
-                <span className={`block text-xs ${principal ? 'text-marca-50/80' : 'text-zinc-500 dark:text-zinc-400'}`}>Con ubicación{exigirSelfie ? ' y selfie' : ''} · hora del servidor</span>
+                <span className={`block text-xs ${principal ? 'text-marca-50/80' : 'text-zinc-500 dark:text-zinc-400'}`}>{pide ? `Con ${pide}` : 'Un toque'} · hora del servidor</span>
               </span>
             </button>
           );
@@ -100,7 +152,7 @@ export function Fichar({ ultimo, sitioTurno, sitios, empresaId, precisionMax, ex
         </div>
         <button onClick={reiniciar} className="btn-fantasma btn-chico">Cancelar</button>
       </div>
-      <Pasos paso={paso} selfie={exigirSelfie} />
+      <Pasos paso={paso} ubicacion={conUbicacion} selfie={conSelfie} />
 
       {paso === 'gps' && (
         <div className="space-y-3">
@@ -120,7 +172,7 @@ export function Fichar({ ultimo, sitioTurno, sitios, empresaId, precisionMax, ex
                 </div>
                 <div className="mt-1 pl-6 text-xs opacity-80">Precisión del GPS ±{Math.round(pos.coords.accuracy)} m {geo && !geo.precisionOk && '· baja precisión: esperá unos segundos al aire libre'}</div>
               </div>
-              <button className="btn-primario w-full py-3" onClick={() => { if (watch.current != null) navigator.geolocation.clearWatch(watch.current); setPaso(exigirSelfie ? 'selfie' : 'confirmar'); }}>
+              <button className="btn-primario w-full py-3" onClick={() => { if (watch.current != null) navigator.geolocation.clearWatch(watch.current); setPaso(conSelfie ? 'selfie' : 'confirmar'); }}>
                 Continuar
               </button>
               <p className="muted text-xs">La validación final la hace el servidor. La hora la pone el servidor, no el teléfono.</p>
@@ -135,7 +187,7 @@ export function Fichar({ ultimo, sitioTurno, sitios, empresaId, precisionMax, ex
         <div className="space-y-3">
           {url && <img src={url} alt="Selfie" className="mx-auto h-48 w-48 -scale-x-100 rounded-full object-cover ring-4 ring-marca-500/30" />}
           <button className="btn-primario w-full py-4 text-lg" onClick={confirmar}>Confirmar {tipo.replace('_', ' ')}</button>
-          {exigirSelfie && <button className="btn-secundario w-full" onClick={() => setPaso('selfie')}>Repetir foto</button>}
+          {conSelfie && <button className="btn-secundario w-full" onClick={() => setPaso('selfie')}>Repetir foto</button>}
         </div>
       )}
 
@@ -147,7 +199,7 @@ export function Fichar({ ultimo, sitioTurno, sitios, empresaId, precisionMax, ex
             <div className="flex flex-col items-center gap-2 rounded-2xl bg-amber-50 p-5 text-amber-900 dark:bg-amber-500/10 dark:text-amber-200">
               <WifiOff className="size-8" />
               <div className="font-semibold">Guardado sin señal</div>
-              <div className="text-sm">Quedó en el teléfono con la hora real. Se envía solo al volver la conexión.</div>
+              <div className="text-sm">Quedó en el teléfono con la hora real. Se envía solo al volver la conexión y la oficina lo revisa. Tus horas cuentan igual.</div>
             </div>
           ) : resultado.estado === 'error' ? (
             <div className="flex flex-col items-center gap-2 rounded-2xl bg-red-50 p-5 text-red-800 dark:bg-red-500/10 dark:text-red-200"><XCircle className="size-8" />{resultado.error}</div>
@@ -168,8 +220,8 @@ export function Fichar({ ultimo, sitioTurno, sitios, empresaId, precisionMax, ex
 
 const PASOS = [['gps', 'Ubicación'], ['selfie', 'Selfie'], ['confirmar', 'Confirmar']] as const;
 
-function Pasos({ paso, selfie }: { paso: string; selfie: boolean }) {
-  const lista = PASOS.filter(([p]) => selfie || p !== 'selfie');
+function Pasos({ paso, ubicacion, selfie }: { paso: string; ubicacion: boolean; selfie: boolean }) {
+  const lista = PASOS.filter(([p]) => (selfie || p !== 'selfie') && (ubicacion || p !== 'gps'));
   const actual = paso === 'enviando' || paso === 'listo' ? lista.length : lista.findIndex(([p]) => p === paso);
   return (
     <ol className="flex gap-1.5">

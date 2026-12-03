@@ -1,17 +1,33 @@
-import { AlertTriangle, Camera, MapPin, MessageSquareWarning, QrCode } from 'lucide-react';
+import { AlertTriangle, Camera, Fingerprint, MapPin, MessageSquareWarning, QrCode } from 'lucide-react';
+import Link from 'next/link';
+import { Fichar, type Sitio } from '@/app/campo/(app)/Fichar';
+import { SyncCola } from '@/app/campo/(app)/SyncCola';
 import { FormAccion } from '@/components/FormAccion';
 import { Isotipo } from '@/components/Logo';
+import { getPerfil } from '@/lib/auth';
+import { modoSelfie } from '@/lib/domain/fichaje';
+import { hora } from '@/lib/formato';
 import { createClient } from '@/lib/supabase/server';
 import { enviarReclamoQR } from './actions';
 
 export const metadata = { title: 'Reportar un problema', robots: { index: false } };
 
-/** Formulario público del QR pegado en el sitio: cualquiera reporta sin instalar nada. */
-export default async function ReclamoQR({ params }: { params: Promise<{ token: string }> }) {
+/**
+ * QR único pegado en el sitio:
+ *  - personal de campo con sesión → marcar entrada/salida en ESE sitio (QR + GPS + selfie al entrar);
+ *  - cualquier otra persona → formulario público de reclamos, sin instalar nada.
+ */
+export default async function QRSitio({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ reclamo?: string }> }) {
   const { token } = await params;
+  const { reclamo } = await searchParams;
   const supabase = await createClient();
+  const perfil = await getPerfil();
+  if (perfil?.empleado_id && perfil.permisos.has('fichaje.marcar') && !reclamo) {
+    const { data: s } = await supabase.from('sitios').select('id, codigo, nombre, lat, lng, radio_m, poligono').eq('qr_token', token).eq('activo', true).maybeSingle();
+    if (s) return <FicharEnSitio token={token} sitio={s as Sitio} empleadoId={perfil.empleado_id} perfil={perfil} />;
+  }
   const { data } = await supabase.rpc('sitio_por_qr', { p_token: token });
-  const sitio = (data as { sitio: string; empresa: string }[] | null)?.[0];
+  const sitio = (data as { sitio: string; empresa: string; codigo: string }[] | null)?.[0];
   if (!sitio) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-zinc-50 p-6 dark:bg-zinc-950">
@@ -30,7 +46,7 @@ export default async function ReclamoQR({ params }: { params: Promise<{ token: s
         <div className="mx-auto max-w-md">
           <div className="eyebrow text-marca-300">{sitio.empresa}</div>
           <h1 className="mt-2 text-3xl text-white">¿Algo no está bien?</h1>
-          <p className="mt-2 flex items-center gap-1.5 text-sm text-zinc-400"><MapPin className="size-4 text-marca-400" />{sitio.sitio}</p>
+          <p className="mt-2 flex items-center gap-1.5 text-sm text-zinc-400"><MapPin className="size-4 text-marca-400" />{sitio.sitio}<span className="font-mono text-xs text-zinc-500">· {sitio.codigo}</span></p>
           <p className="mt-1 text-sm text-zinc-400">Contanos y lo resolvemos. No hace falta instalar nada.</p>
         </div>
       </header>
@@ -60,7 +76,48 @@ export default async function ReclamoQR({ params }: { params: Promise<{ token: s
             <div className="mt-3 grid grid-cols-2 gap-2"><input name="contacto_nombre" placeholder="Nombre" className="input" /><input name="contacto_telefono" type="tel" placeholder="Teléfono" className="input" /></div>
           </details>
         </FormAccion>
+        {!perfil && (
+          <Link href={`/campo/login?next=${encodeURIComponent(`/r/${token}`)}`} className="card card-hover flex items-center gap-3 text-sm">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-marca-50 text-marca-600 dark:bg-marca-400/10 dark:text-marca-300"><Fingerprint className="size-5" /></span>
+            <span><span className="block font-medium">¿Sos del personal?</span><span className="text-zinc-500">Ingresá con tu celular y PIN para marcar entrada o salida</span></span>
+          </Link>
+        )}
         <p className="flex items-center justify-center gap-1.5 text-xs text-zinc-400"><MessageSquareWarning className="size-3.5" />Reporte seguro con <Isotipo className="size-4" /><span className="font-semibold text-zinc-500">Jornix</span></p>
+      </div>
+    </main>
+  );
+}
+
+/** Pantalla de fichaje al escanear el QR del sitio. */
+async function FicharEnSitio({ token, sitio, empleadoId, perfil }: {
+  token: string; sitio: Sitio; empleadoId: string; perfil: NonNullable<Awaited<ReturnType<typeof getPerfil>>>;
+}) {
+  const supabase = await createClient();
+  const { data: ultimos } = await supabase.from('fichajes').select('tipo, hora').eq('empleado_id', empleadoId).neq('estado', 'rechazado')
+    .gte('hora', new Date(Date.now() - 18 * 3600000).toISOString()).order('hora', { ascending: false }).limit(1);
+  const ultimo = ultimos?.[0] ?? null;
+  const c = perfil.empresa.config;
+  return (
+    <main className="mx-auto flex min-h-screen max-w-md flex-col bg-zinc-50 dark:bg-zinc-950">
+      <header className="relative overflow-hidden bg-zinc-950 px-4 pb-4 pt-[max(1rem,env(safe-area-inset-top))] text-white">
+        <div className="fondo-malla pointer-events-none absolute inset-0 opacity-90" />
+        <div className="relative flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="eyebrow text-marca-300">{perfil.empresa.nombre}</div>
+            <h1 className="mt-1 flex items-center gap-1.5 truncate text-xl text-white"><MapPin className="size-5 shrink-0 text-marca-400" />{sitio.nombre}</h1>
+            <div className="truncate text-xs text-zinc-400"><span className="font-mono">{(sitio as Sitio & { codigo?: string }).codigo}</span> · {perfil.nombre}</div>
+          </div>
+          <SyncCola empresaId={perfil.empresa_id} />
+        </div>
+      </header>
+      <div className="flex-1 space-y-4 px-4 py-4">
+        <Fichar ultimo={(ultimo?.tipo as never) ?? null} sitioTurno={null} sitios={[sitio]} empresaId={perfil.empresa_id}
+          precisionMax={c.precision_max_m ?? 100} selfieModo={modoSelfie(c)} exigirQr={!!c.exigir_qr} qr={{ token, sitio }} />
+        {ultimo && <p className="text-center text-xs text-zinc-500">Último fichaje: {String(ultimo.tipo).replace('_', ' ')} a las {hora(ultimo.hora, perfil.empresa.zona_horaria)}</p>}
+        <div className="flex justify-center gap-4 text-sm">
+          <Link href="/campo" className="enlace">Ir a la app</Link>
+          <Link href={`/r/${token}?reclamo=1`} className="enlace">Reportar un problema en este sitio</Link>
+        </div>
       </div>
     </main>
   );

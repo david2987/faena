@@ -35,6 +35,15 @@ Leyenda: ✅ implementado · 🟡 implementado sin verificar contra una base rea
   (recursión infinita en la RLS). Ahora el filtro por zona usa `sitio_en_alcance()`.
 - `supabase/seed.sql`: datos de demostración.
 
+- `0011_usuarios.sql`: alta de usuarios todo-o-nada y recuperación de usuarios huérfanos.
+- `0012_fichaje_qr.sql`: fichaje con el QR único del sitio (entrada: QR + GPS + selfie; salida: QR + GPS;
+  pausas: un botón). Sin señal se acepta y queda **observado**; suma horas hasta que la oficina lo
+  valida o rechaza (`revisar_fichaje`, pestaña Asistencia → Para revisar). La selfie se verifica en
+  Storage. Corrige además un error de la versión anterior (`text[] || 'motivo'` fallaba al agregar el
+  primer motivo). Verificado en PGlite con 20 escenarios.
+- `0013_codigo_sitio.sql`: código corto por sitio (ej. `SUR-004`) impreso bajo el QR y visible en el
+  formulario público, la pantalla de fichaje y la ficha del sitio. Automático por zona o editable.
+
 ## Pendiente
 
 - ⏳ Aplicar las migraciones en el proyecto Supabase real.

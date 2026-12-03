@@ -63,6 +63,7 @@ export async function ejecutar(op: Operacion, empresaId: string, sinSenal: boole
     const { data, error } = await sb.rpc('registrar_fichaje', {
       p_tipo: op.payload.tipo, p_lat: op.payload.lat, p_lng: op.payload.lng, p_precision: op.payload.precision,
       p_selfie_path: selfie, p_hora_dispositivo: sinSenal ? op.creada : null, p_sin_senal: sinSenal, p_id_local: op.id,
+      p_qr_token: (op.payload.qr as string | undefined) ?? null,
     });
     if (error) throw error;
     return data;

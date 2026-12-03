@@ -37,6 +37,7 @@ const sitioEsquema = z.object({
   zona_horaria: z.string().min(3),
   zona_id: z.string().optional().transform((v) => v || null),
   reclamos_limite_hora: z.coerce.number().int().min(1).max(100).default(10),
+  codigo: z.string().trim().max(12, 'El código tiene hasta 12 caracteres').regex(/^[A-Za-z0-9 -]*$/, 'Código: sólo letras, números y guiones').optional(),
 });
 
 export async function guardarSitio(_: R | null, fd: FormData): Promise<R> {
@@ -55,15 +56,18 @@ export async function guardarSitio(_: R | null, fd: FormData): Promise<R> {
   }
   const supabase = await createClient();
   const id = String(fd.get('id') ?? '');
-  const datos = { ...p.data, poligono, activo: fd.get('activo') !== 'no' };
+  const { codigo, ...resto } = p.data;
+  // Vacío = lo genera la base (zona + número); en una edición, vacío deja el que tenía
+  const datos = { ...resto, poligono, activo: fd.get('activo') !== 'no', ...(codigo ? { codigo } : {}) };
+  const errorSitio = (e: { code?: string; message?: string }) => (e.code === '23505' && /codigo/.test(e.message ?? '') ? 'Ya hay otro sitio con ese código' : errorDe(e));
   if (id) {
     const { error } = await supabase.from('sitios').update(datos).eq('id', id);
-    if (error) return { ok: false, error: errorDe(error) };
+    if (error) return { ok: false, error: errorSitio(error) };
     revalidatePath(`/panel/clientes/sitio/${id}`);
     return { ok: true, mensaje: 'Sitio guardado' };
   }
   const { data, error } = await supabase.from('sitios').insert({ ...datos, empresa_id: perfil.empresa_id, cliente_id: String(fd.get('cliente_id') || '') || null }).select('id').single();
-  if (error) return { ok: false, error: errorDe(error) };
+  if (error) return { ok: false, error: errorSitio(error) };
   redirect(`/panel/clientes/sitio/${data.id}`);
 }
 

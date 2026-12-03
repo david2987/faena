@@ -13,7 +13,7 @@ export default async function Cliente({ params }: { params: Promise<{ id: string
   const supabase = await createClient();
   const [{ data: c }, { data: sitios }, { data: zonas }, { data: usuarios }] = await Promise.all([
     supabase.from('clientes').select('*').eq('id', id).maybeSingle(),
-    supabase.from('sitios').select('id, nombre, direccion, radio_m, activo').eq('cliente_id', id).order('nombre'),
+    supabase.from('sitios').select('id, codigo, nombre, direccion, radio_m, activo').eq('cliente_id', id).order('nombre'),
     supabase.from('zonas').select('id, nombre').order('nombre'),
     supabase.from('perfiles').select('id, nombre, email, activo').eq('cliente_id', id),
   ]);
@@ -36,7 +36,7 @@ export default async function Cliente({ params }: { params: Promise<{ id: string
         </div>
         <div className="space-y-4">
           <div className="card"><h2 className="mb-2">Sitios</h2>
-            <ul className="space-y-1">{(sitios ?? []).map((s) => <li key={s.id}><Link className="text-marca-600" href={`/panel/clientes/sitio/${s.id}`}>⌂ {s.nombre}</Link> <span className="muted">· {s.direccion} · {s.radio_m} m{s.activo ? '' : ' · inactivo'}</span></li>)}</ul>
+            <ul className="space-y-1">{(sitios ?? []).map((s) => <li key={s.id}><Link className="text-marca-600" href={`/panel/clientes/sitio/${s.id}`}>⌂ {s.nombre}</Link> <span className="font-mono text-xs text-zinc-500">{s.codigo}</span> <span className="muted">· {s.direccion} · {s.radio_m} m{s.activo ? '' : ' · inactivo'}</span></li>)}</ul>
           </div>
           <div className="card"><h2 className="mb-2">Acceso al portal de cliente</h2>
             <ul className="mb-3 text-sm">{(usuarios ?? []).map((u) => <li key={u.id}>{u.nombre} · {u.email}</li>)}{!usuarios?.length && <li className="muted">Sin usuarios.</li>}</ul>

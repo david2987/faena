@@ -13,6 +13,10 @@ export interface ConfigEmpresa {
   ventana_cobertura_min: number;
   exigir_geocerca: boolean;
   exigir_selfie: boolean;
+  /** 'entrada' = selfie sólo al entrar; 'todos' = entrada y salida; 'nunca'. */
+  selfie_modo?: 'entrada' | 'todos' | 'nunca';
+  /** Entrada/salida sin QR del sitio quedan observadas para revisión. */
+  exigir_qr?: boolean;
   permitir_fuera_geocerca: boolean;
   precision_max_m: number;
   stock_permite_negativo: boolean;

@@ -34,3 +34,17 @@ export async function corregirFichaje(_: Resultado<unknown> | null, fd: FormData
   revalidatePath('/panel/asistencia');
   return { ok: true, mensaje: 'Corrección registrada' };
 }
+
+/** Validar o rechazar un fichaje observado (sin señal, sin QR, fuera de geocerca…). */
+export async function revisarFichaje(_: Resultado<unknown> | null, fd: FormData): Promise<Resultado<unknown>> {
+  await requirePermiso('asistencia.corregir');
+  const id = String(fd.get('fichaje_id') ?? '');
+  const validar = fd.get('decision') === 'validar';
+  const nota = String(fd.get('nota') ?? '').trim();
+  if (!validar && nota.length < 3) return { ok: false, error: 'Indicá el motivo del rechazo' };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc('revisar_fichaje', { p_fichaje: id, p_validar: validar, p_nota: nota || null });
+  if (error) return { ok: false, error: errorDe(error) };
+  revalidatePath('/panel/asistencia');
+  return { ok: true, mensaje: validar ? 'Validado: suma horas' : 'Rechazado: no suma horas' };
+}

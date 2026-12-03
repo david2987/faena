@@ -64,5 +64,11 @@ export const MOTIVOS_FICHAJE: Record<string, string> = {
   sin_senal: 'Sin señal',
   sin_senal_fuera_de_ventana: 'Sin señal, fuera de la ventana',
   correccion: 'Corrección',
+  sin_qr: 'Sin QR del sitio',
+  qr_invalido: 'QR inválido',
+  qr_otro_sitio: 'QR de otro sitio (su turno es en otro lugar)',
+  selfie_invalida: 'Selfie inválida',
+  revision_aprobada: 'Validado por la oficina',
+  revision_rechazada: 'Rechazado por la oficina',
   sin_usuario: 'Sin usuario',
 };

@@ -14,7 +14,8 @@ export function FormSitio({ s = {}, clienteId, zonas }: { s?: Record<string, any
       {s.id && <input type="hidden" name="id" value={s.id} />}
       {clienteId && <input type="hidden" name="cliente_id" value={clienteId} />}
       <div className="grid gap-3 md:grid-cols-4">
-        <div className="md:col-span-2"><label>Nombre del sitio</label><input name="nombre" defaultValue={s.nombre} required className="input" /></div>
+        <div><label>Nombre del sitio</label><input name="nombre" defaultValue={s.nombre} required className="input" /></div>
+        <div><label>Código del QR</label><input name="codigo" defaultValue={s.codigo ?? ''} maxLength={12} className="input font-mono uppercase" placeholder="Automático (ej.: SUR-004)" /></div>
         <div><label>Zona</label><select name="zona_id" defaultValue={s.zona_id ?? ''} className="input"><option value="">—</option>{zonas.map((z) => <option key={z.id} value={z.id}>{z.nombre}</option>)}</select></div>
         <div><label>Zona horaria</label><select name="zona_horaria" defaultValue={s.zona_horaria ?? ZONAS_HORARIAS[0]} className="input">{ZONAS_HORARIAS.map((z) => <option key={z}>{z}</option>)}</select></div>
       </div>

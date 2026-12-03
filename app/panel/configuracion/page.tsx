@@ -1,6 +1,7 @@
 import { FormAccion } from '@/components/FormAccion';
 import { Encabezado } from '@/components/ui';
 import { requirePermiso } from '@/lib/auth';
+import { modoSelfie } from '@/lib/domain/fichaje';
 import { fecha } from '@/lib/formato';
 import { createClient } from '@/lib/supabase/server';
 import { agregarFeriado, agregarZona, guardarConfiguracion, quitarFeriado } from './actions';
@@ -45,9 +46,15 @@ export default async function Configuracion() {
         </div>
         <div className="card grid gap-3 md:grid-cols-4">
           <h2 className="md:col-span-4">Reglas de fichaje, stock y reclamos</h2>
-          <Chk k="exigir_geocerca" l="Exigir geocerca" /><Chk k="exigir_selfie" l="Exigir selfie" />
+          <Chk k="exigir_geocerca" l="Exigir geocerca" />
+          <Chk k="exigir_qr" l="Fichar con el QR del sitio (entrada/salida sin QR quedan para revisión)" />
+          <div><label>Selfie</label>
+            <select name="selfie_modo" defaultValue={modoSelfie(c)} className="input">
+              <option value="entrada">Sólo al entrar</option><option value="todos">Al entrar y al salir</option><option value="nunca">Nunca</option>
+            </select>
+          </div>
           <Chk k="permitir_fuera_geocerca" l="Permitir fuera de geocerca (queda observado)" /><Chk k="stock_permite_negativo" l="Permitir stock negativo" />
-          <Num k="precision_max_m" l="Precisión GPS máxima (m)" /><Num k="ventana_sin_senal_h" l="Ventana sin señal (h)" ayuda="Por defecto 72 h" />
+          <Num k="precision_max_m" l="Precisión GPS máxima (m)" /><Num k="ventana_sin_senal_h" l="Ventana sin señal (h)" ayuda="Fichajes sin señal hasta este atraso quedan observados para revisar (defecto 72 h)" />
           <Num k="reclamos_limite_hora" l="Límite de reclamos QR / hora (defecto)" />
         </div>
       </FormAccion>

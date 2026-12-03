@@ -15,8 +15,7 @@ export async function ingresarEmail(_: Resultado<unknown> | null, fd: FormData):
     await supabase.auth.signOut();
     return { ok: false, error: 'El usuario no tiene acceso activo a ninguna empresa' };
   }
-  const next = String(fd.get('next') ?? '');
-  redirect(next.startsWith('/') && !next.startsWith('//') ? next : destinoPorSuperficie(perfil.rol.superficie));
+  redirect(destinoSeguro(fd.get('next')) ?? destinoPorSuperficie(perfil.rol.superficie));
 }
 
 export async function ingresarCampo(_: Resultado<unknown> | null, fd: FormData): Promise<Resultado<unknown>> {
@@ -26,7 +25,13 @@ export async function ingresarCampo(_: Resultado<unknown> | null, fd: FormData):
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithPassword({ email: emailDeCelular(celular), password: pin });
   if (error) return { ok: false, error: 'Celular o PIN incorrectos' };
-  redirect('/campo');
+  redirect(destinoSeguro(fd.get('next')) ?? '/campo');
+}
+
+/** Sólo rutas internas: evita redirigir a otro sitio con next=//x o next=/\x. */
+function destinoSeguro(v: FormDataEntryValue | null): string | null {
+  const next = String(v ?? '');
+  return /^\/(?![/\\])/.test(next) ? next : null;
 }
 
 export async function salir() {

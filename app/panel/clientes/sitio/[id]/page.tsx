@@ -27,17 +27,19 @@ export default async function Sitio({ params }: { params: Promise<{ id: string }
   return (
     <div className="space-y-6">
       {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-      <Encabezado titulo={s.nombre} descripcion={`${(s.clientes as any)?.nombre ?? 'Sitio propio'} · ${s.zona_horaria}`} />
+      <Encabezado titulo={s.nombre} descripcion={`${s.codigo} · ${(s.clientes as any)?.nombre ?? 'Sitio propio'} · ${s.zona_horaria}`} />
       <div className="no-print card"><h2 className="mb-3">Geocerca y datos</h2><FormSitio s={s} zonas={zonas ?? []} /></div>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <div className="card text-center">
-          <h2 className="no-print mb-2 text-left">QR de reclamos</h2>
+          <h2 className="no-print mb-2 text-left">QR del sitio: fichaje y reclamos</h2>
           <div className="print-area mx-auto max-w-xs">
             <div className="text-lg font-semibold">{perfil.empresa.nombre}</div>
             <div className="text-sm">¿Algo no está bien en <strong>{s.nombre}</strong>?</div>
             <img src={qr} alt="QR" className="mx-auto my-3 w-56" />
             <div className="text-sm">Escaneá y contanos. Sin app ni contraseña.</div>
+            <div className="mt-2 border-t pt-2 text-xs font-medium">Personal: escaneá para marcar entrada y salida</div>
+            <div className="mt-2 font-mono text-sm font-semibold tracking-widest">{s.codigo}</div>
             <div className="muted mt-1 break-all text-[10px]">{url}</div>
           </div>
           <div className="no-print mt-3 flex justify-center gap-2">

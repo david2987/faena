@@ -2,6 +2,7 @@ import { CalendarClock, CalendarOff, ChevronRight, History, MapPin, UserX } from
 import Link from 'next/link';
 import { Estado } from '@/components/ui';
 import { requirePerfil } from '@/lib/auth';
+import { modoSelfie } from '@/lib/domain/fichaje';
 import { fechaLocal } from '@/lib/domain/tz';
 import { hora } from '@/lib/formato';
 import { createClient } from '@/lib/supabase/server';
@@ -64,12 +65,12 @@ export default async function InicioCampo() {
       ) : (
         <div className="card flex items-start gap-3">
           <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-zinc-100 text-zinc-500 dark:bg-white/5 dark:text-zinc-400"><CalendarOff className="size-5" /></span>
-          <p className="text-sm text-zinc-600 dark:text-zinc-400"><span className="block font-medium text-zinc-900 dark:text-white">Sin turno ahora</span>Si fichás, se registra en el sitio habilitado más cercano.</p>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400"><span className="block font-medium text-zinc-900 dark:text-white">Sin turno ahora</span>{c.exigir_qr ? 'Para fichar, escaneá el QR del sitio donde estás.' : 'Si fichás, se registra en el sitio habilitado más cercano.'}</p>
         </div>
       )}
 
       <Fichar ultimo={ultimo} sitioTurno={sitioTurno} sitios={hab.length ? hab : (todos ?? [])} empresaId={perfil.empresa_id}
-        precisionMax={c.precision_max_m ?? 100} exigirSelfie={c.exigir_selfie !== false} />
+        precisionMax={c.precision_max_m ?? 100} selfieModo={modoSelfie(c)} exigirQr={!!c.exigir_qr} />
 
       {ultimos?.[0] && (
         <p className="flex items-center justify-center gap-1.5 text-xs text-zinc-500">

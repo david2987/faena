@@ -6,7 +6,8 @@ import { ingresarCampo } from '../../login/actions';
 
 export const metadata = { title: 'Ingresar · Campo' };
 
-export default function LoginCampo() {
+export default async function LoginCampo({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
+  const { next } = await searchParams;
   return (
     <main className="relative isolate flex min-h-screen flex-col bg-zinc-950">
       <div className="fondo-malla absolute inset-0 -z-10" />
@@ -18,6 +19,7 @@ export default function LoginCampo() {
 
         <div className="mt-10 w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl ring-1 ring-white/10 dark:bg-zinc-900">
           <FormAccion accion={ingresarCampo} boton="Entrar" botonClase="btn-primario w-full py-3.5 text-base" className="space-y-5">
+            <input type="hidden" name="next" value={next ?? ''} />
             <div>
               <label htmlFor="celular">Celular</label>
               <input id="celular" name="celular" inputMode="tel" autoComplete="tel" required className="input py-3 text-lg" placeholder="11 2345 6789" />
