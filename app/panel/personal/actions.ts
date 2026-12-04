@@ -120,7 +120,15 @@ export async function darAccesoCampo(_: R | null, fd: FormData): Promise<R> {
   if (emp.estado === 'baja') return { ok: false, error: 'El legajo está dado de baja' };
   if (!rol || rol.superficie !== 'campo') return { ok: false, error: 'Elegí un rol de campo' };
 
-  const admin = createAdminClient();
+  let admin: ReturnType<typeof createAdminClient>;
+  let clave: string;
+  try {
+    admin = createAdminClient();
+    clave = claveCampo(celular, pin);
+  } catch (e) {
+    console.error('Acceso de campo falló:', e);
+    return { ok: false, error: errorDe(e) };
+  }
   const email = emailDeCelular(celular);
   const nombre = `${emp.nombre} ${emp.apellido}`;
   const enUso = 'Ese celular ya lo usa otra persona';
@@ -130,14 +138,14 @@ export async function darAccesoCampo(_: R | null, fd: FormData): Promise<R> {
 
   if (existente) {
     // Ya tenía acceso: nuevo celular y/o PIN, rol actualizado
-    const r = await actualizarAcceso({ id: existente.id, email, password: claveCampo(celular, pin), enUso, empresaId: perfil.empresa_id });
+    const r = await actualizarAcceso({ id: existente.id, email, password: clave, enUso, empresaId: perfil.empresa_id });
     if (!r.ok) return r;
     const { error } = await admin.from('perfiles')
       .update({ rol_id: rol.id, nombre, telefono: celular, activo: true }).eq('id', existente.id);
     if (error) return { ok: false, error: errorDe(error) };
   } else {
     const r = await altaUsuario({
-      email, password: claveCampo(celular, pin), enUso, metadata: { empleado_id: empleadoId },
+      email, password: clave, enUso, metadata: { empleado_id: empleadoId },
       perfil: { empresa_id: perfil.empresa_id, rol_id: rol.id, nombre, telefono: celular, empleado_id: empleadoId },
     });
     if (!r.ok) return r;

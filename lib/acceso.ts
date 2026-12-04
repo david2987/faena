@@ -10,7 +10,7 @@ import { createAdminClient } from './supabase/admin';
  */
 export function claveCampo(celular: string, pin: string): string {
   const secreto = process.env.CAMPO_PIN_SECRETO || process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!secreto) throw new Error('Falta CAMPO_PIN_SECRETO');
+  if (!secreto) throw new Error('Falta la variable CAMPO_PIN_SECRETO en el servidor (Variables and Secrets del worker)');
   return 'jx1.' + createHmac('sha256', secreto).update(`${celular.replace(/\D/g, '')}:${pin}`).digest('base64url');
 }
 
