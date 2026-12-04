@@ -2,7 +2,7 @@
 import { errorDe, type Resultado } from '@/lib/auth';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
-import { BUCKET } from '@/lib/storage';
+import { BUCKET, extensionPermitida } from '@/lib/storage';
 
 const MAX_FOTO = 5 * 1024 * 1024;
 
@@ -20,11 +20,12 @@ export async function enviarReclamoQR(_: Resultado<unknown> | null, fd: FormData
   let fotoPath: string | null = null;
   const admin = createAdminClient();
   if (foto instanceof File && foto.size > 0) {
-    if (!foto.type.startsWith('image/')) return { ok: false, error: 'La foto debe ser una imagen' };
+    const ext = extensionPermitida(foto.type, true);
+    if (!ext) return { ok: false, error: 'La foto debe ser JPG, PNG, WEBP o HEIC' };
     if (foto.size > MAX_FOTO) return { ok: false, error: 'La foto supera 5 MB' };
     const { data: sitio } = await admin.from('sitios').select('empresa_id').eq('qr_token', token).eq('activo', true).maybeSingle();
     if (!sitio) return { ok: false, error: 'Código QR inválido' };
-    fotoPath = `${sitio.empresa_id}/reclamos/${crypto.randomUUID()}.${foto.type.split('/')[1]?.replace(/[^a-z0-9]/g, '') || 'jpg'}`;
+    fotoPath = `${sitio.empresa_id}/reclamos/${crypto.randomUUID()}.${ext}`;
     const { error } = await admin.storage.from(BUCKET).upload(fotoPath, foto, { contentType: foto.type });
     if (error) return { ok: false, error: 'No se pudo subir la foto' };
   }

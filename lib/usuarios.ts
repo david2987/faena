@@ -98,12 +98,13 @@ export async function altaUsuario(p: {
  * Cambia email y contraseña de un usuario que ya tiene perfil (p. ej. nuevo celular o PIN de campo).
  * Si el email nuevo lo tiene un huérfano, lo libera; si lo tiene otro usuario activo, avisa quién.
  */
-export async function actualizarAcceso(p: { id: string; email: string; password: string; enUso?: string }): Promise<Res> {
+export async function actualizarAcceso(p: { id: string; email: string; password: string; enUso?: string; empresaId?: string }): Promise<Res> {
   const admin = createAdminClient();
   const otro = await buscarPorEmail(admin, p.email);
   if (otro && otro.id !== p.id) {
     if (otro.perfil_empresa_id) {
-      return { ok: false, error: p.enUso ?? `Ya lo usa otro usuario${otro.perfil_nombre ? ` (${otro.perfil_nombre})` : ''}` };
+      const mismaEmpresa = !!p.empresaId && otro.perfil_empresa_id === p.empresaId;
+      return { ok: false, error: p.enUso ?? `Ya lo usa otro usuario${mismaEmpresa && otro.perfil_nombre ? ` (${otro.perfil_nombre})` : ''}` };
     }
     await admin.auth.admin.deleteUser(otro.id);
   }

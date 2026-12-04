@@ -191,5 +191,12 @@ npm run bootstrap -- --empresa "X" --email a@b.com --password "..."
 ```
 
 Entorno: `.env.local` con `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
-`SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_APP_URL`.
+`SUPABASE_SERVICE_ROLE_KEY`, `CAMPO_PIN_SECRETO`, `NEXT_PUBLIC_APP_URL`.
+
+Reglas de seguridad (migración 0014):
+- Funciones nuevas: quedan cerradas a `anon`; si son internas, `revoke execute ... from authenticated`.
+- Tablas nuevas con `empresa_id` y claves foráneas: volver a correr el bloque `do $$` de 0014 (o crear
+  `trg_fk_misma_empresa`) para validar que las referencias sean de la misma empresa.
+- PIN de campo: siempre `claveCampo(celular, pin)` de `lib/acceso.ts`, nunca el PIN crudo.
+- Subidas: `subirArchivo` (sólo foto/PDF, 10 MB); enlaces y redirecciones con `esRutaInterna`.
 No hay Docker en la máquina de desarrollo original: la base es Supabase en la nube.

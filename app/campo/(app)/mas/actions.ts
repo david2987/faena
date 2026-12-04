@@ -14,7 +14,10 @@ export async function solicitarLicencia(_: R | null, fd: FormData): Promise<R> {
   if (!desde) return { ok: false, error: 'Indicá la fecha' };
   if (hasta < desde) return { ok: false, error: 'La fecha final es anterior a la inicial' };
   const archivo = fd.get('certificado');
-  const certificado = archivo instanceof File && archivo.size > 0 ? await subirArchivo(perfil.empresa_id, 'licencias', archivo) : null;
+  let certificado: string | null = null;
+  try {
+    certificado = archivo instanceof File && archivo.size > 0 ? await subirArchivo(perfil.empresa_id, 'licencias', archivo) : null;
+  } catch (e) { return { ok: false, error: errorDe(e) }; }
   const supabase = await createClient();
   const { error } = await supabase.from('licencias').insert({
     empresa_id: perfil.empresa_id, empleado_id: perfil.empleado_id, tipo: String(fd.get('tipo') ?? 'otra'),
@@ -32,7 +35,10 @@ export async function cargarNovedad(_: R | null, fd: FormData): Promise<R> {
   const sitio = String(fd.get('sitio_id') ?? '');
   if (!texto || !sitio) return { ok: false, error: 'Completá el sitio y la novedad' };
   const archivo = fd.get('foto');
-  const foto = archivo instanceof File && archivo.size > 0 ? await subirArchivo(perfil.empresa_id, 'novedades', archivo) : null;
+  let foto: string | null = null;
+  try {
+    foto = archivo instanceof File && archivo.size > 0 ? await subirArchivo(perfil.empresa_id, 'novedades', archivo, true) : null;
+  } catch (e) { return { ok: false, error: errorDe(e) }; }
   const supabase = await createClient();
   const { error } = await supabase.from('novedades').insert({ empresa_id: perfil.empresa_id, sitio_id: sitio, empleado_id: perfil.empleado_id, autor_id: perfil.id, texto, foto_path: foto });
   if (error) return { ok: false, error: errorDe(error) };
