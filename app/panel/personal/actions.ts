@@ -4,6 +4,7 @@ import { redirect } from 'next/navigation';
 import { z } from 'zod';
 import { emailDeCelular, errorDe, requirePermiso, type Resultado } from '@/lib/auth';
 import { subirArchivo } from '@/lib/storage';
+import { claveCampo } from '@/lib/acceso';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { actualizarAcceso, altaUsuario } from '@/lib/usuarios';
@@ -129,14 +130,14 @@ export async function darAccesoCampo(_: R | null, fd: FormData): Promise<R> {
 
   if (existente) {
     // Ya tenía acceso: nuevo celular y/o PIN, rol actualizado
-    const r = await actualizarAcceso({ id: existente.id, email, password: pin, enUso });
+    const r = await actualizarAcceso({ id: existente.id, email, password: claveCampo(celular, pin), enUso, empresaId: perfil.empresa_id });
     if (!r.ok) return r;
     const { error } = await admin.from('perfiles')
       .update({ rol_id: rol.id, nombre, telefono: celular, activo: true }).eq('id', existente.id);
     if (error) return { ok: false, error: errorDe(error) };
   } else {
     const r = await altaUsuario({
-      email, password: pin, enUso, metadata: { empleado_id: empleadoId },
+      email, password: claveCampo(celular, pin), enUso, metadata: { empleado_id: empleadoId },
       perfil: { empresa_id: perfil.empresa_id, rol_id: rol.id, nombre, telefono: celular, empleado_id: empleadoId },
     });
     if (!r.ok) return r;

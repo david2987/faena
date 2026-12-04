@@ -370,6 +370,18 @@ recorridos y reclamos. Horas por persona y consumo de materiales. Todo exportabl
 - **Tareas automáticas.** `pg_cron`: cada 5 minutos se detectan faltas; cada día se avisan
   documentos por vencer. Funciones internas no expuestas al público (`revoke execute`).
 - **Auditoría** automática por trigger en las tablas de negocio.
+- **Aislamiento entre empresas.** Toda referencia (empleado, sitio, rol, cliente…) debe
+  pertenecer a la misma empresa: lo valida un trigger en cada tabla. Sin login sólo se
+  pueden ejecutar las dos funciones del QR público; `TRUNCATE` está revocado.
+- **Evidencia sensible.** Certificados y selfies los ve su autor y el personal de oficina
+  con permiso; ni el resto del personal de campo ni los clientes del portal.
+- **PIN protegido.** El PIN de campo nunca llega a Supabase Auth: la contraseña real es
+  `HMAC(CAMPO_PIN_SECRETO, celular:PIN)`, así no se puede probar por fuerza bruta contra la
+  API pública. El ingreso se bloquea 15 minutos tras 5 intentos fallidos por celular, 8 por
+  email o 30 por IP.
+- **Archivos validados.** Sólo fotos (JPG, PNG, WEBP, HEIC) y PDF de hasta 10 MB.
+- **Cabeceras HTTP**: `X-Frame-Options`, `Content-Security-Policy` (frame-ancestors),
+  `Strict-Transport-Security`, `Permissions-Policy` (cámara y GPS sólo propios), `nosniff`.
 
 ## 13. Arquitectura y stack tecnológico
 
@@ -466,7 +478,8 @@ Todas las tablas de negocio tienen `empresa_id` y RLS. Migraciones en `supabase/
    ```env
    NEXT_PUBLIC_SUPABASE_URL=https://xxxx.supabase.co
    NEXT_PUBLIC_SUPABASE_ANON_KEY=...
-   SUPABASE_SERVICE_ROLE_KEY=...        # sólo servidor: alta de usuarios y foto del QR público
+   SUPABASE_SERVICE_ROLE_KEY=...        # sólo servidor: alta de usuarios, foto del QR público, límite de intentos
+   CAMPO_PIN_SECRETO=...                # sólo servidor: openssl rand -base64 32 (no cambiarlo después)
    NEXT_PUBLIC_APP_URL=http://localhost:3000
    ```
 3. En Supabase: **Database → Extensions** habilitar `pg_cron` (detección de faltas cada 5

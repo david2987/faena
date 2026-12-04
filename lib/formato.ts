@@ -72,3 +72,6 @@ export const MOTIVOS_FICHAJE: Record<string, string> = {
   revision_rechazada: 'Rechazado por la oficina',
   sin_usuario: 'Sin usuario',
 };
+
+/** true si es una ruta interna de la app (evita redirigir o enlazar a otro sitio: //x, /\x, https:). */
+export const esRutaInterna = (v: unknown): v is string => typeof v === 'string' && /^\/(?![/\\])/.test(v);

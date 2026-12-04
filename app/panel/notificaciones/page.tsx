@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { revalidatePath } from 'next/cache';
 import { Encabezado, Vacio } from '@/components/ui';
 import { requirePerfil } from '@/lib/auth';
-import { fechaHora } from '@/lib/formato';
+import { esRutaInterna, fechaHora } from '@/lib/formato';
 import { createClient } from '@/lib/supabase/server';
 
 async function marcarLeidas() {
@@ -31,7 +31,7 @@ export default async function Notificaciones() {
               </div>
               <div className="text-right text-xs text-zinc-500">
                 {fechaHora(n.created_at, perfil.empresa.zona_horaria)}
-                {n.enlace && <div><Link href={n.enlace} className="enlace text-sm">Abrir</Link></div>}
+                {esRutaInterna(n.enlace) && <div><Link href={n.enlace} className="enlace text-sm">Abrir</Link></div>}
               </div>
             </li>
           ))}

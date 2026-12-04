@@ -43,11 +43,21 @@ Leyenda: ✅ implementado · 🟡 implementado sin verificar contra una base rea
   primer motivo). Verificado en PGlite con 20 escenarios.
 - `0013_codigo_sitio.sql`: código corto por sitio (ej. `SUR-004`) impreso bajo el QR y visible en el
   formulario público, la pantalla de fichaje y la ficha del sitio. Automático por zona o editable.
+- `0014_seguridad.sql`: auditoría de seguridad. Cierra `notificar()` y `siguiente_numero()` (se podían
+  llamar sin login hacia cualquier empresa), valida que toda referencia sea de la misma empresa
+  (un admin podía vincular su usuario a un empleado o cliente ajeno), limita las notificaciones a
+  "leída", restringe certificados y selfies a su autor y a la oficina, valida la foto del reclamo
+  público y crea `intentos_acceso` para limitar la fuerza bruta. Verificado en PGlite con 44 ataques
+  bloqueados y 12 operaciones legítimas que siguen funcionando.
+- App: PIN de campo derivado con HMAC (`CAMPO_PIN_SECRETO`; los usuarios viejos se migran solos al
+  entrar), límite de intentos de ingreso, archivos sólo foto/PDF de hasta 10 MB, enlaces de
+  notificaciones sólo internos, cabeceras HTTP de seguridad, zod 4 y PostCSS actualizado.
 
 ## Pendiente
 
 - ⏳ Aplicar las migraciones en el proyecto Supabase real.
-- ⏳ Tests SQL (pgTAP) de RLS: aislamiento entre empresas, inmutabilidad, congelamiento, stock.
+- ⏳ Pasar a pgTAP las pruebas de aislamiento entre empresas que hoy corren en PGlite.
+- ⏳ Configurar `CAMPO_PIN_SECRETO` en Cloudflare antes de desplegar.
 - ⏳ Tests end-to-end (Playwright) de los flujos de campo.
 - ⏳ Configuración de Cloudflare (`@opennextjs/cloudflare`, `wrangler.jsonc`).
 - ⏳ Hoja de ruta del dossier: avisos por WhatsApp/push, informe semanal por email,
