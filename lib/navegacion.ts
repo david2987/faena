@@ -4,6 +4,7 @@ import {
   TrendingUp, UserX, Users, Wallet, type LucideIcon,
 } from 'lucide-react';
 import type { Permiso } from './domain/permisos';
+import { PERMISOS_REPORTES } from './domain/reportes';
 
 export interface Seccion {
   slug: string;
@@ -64,7 +65,7 @@ export const AREAS: Area[] = [
   {
     titulo: 'Empresa',
     secciones: [
-      { slug: 'reportes', titulo: 'Reportes', icono: BarChart3, permisos: ['reportes.ver'] },
+      { slug: 'reportes', titulo: 'Reportes', icono: BarChart3, permisos: PERMISOS_REPORTES },
       { slug: 'usuarios', titulo: 'Usuarios y roles', icono: ShieldCheck, permisos: ['usuarios.gestionar'] },
       { slug: 'auditoria', titulo: 'Auditoría', icono: History, permisos: ['auditoria.ver'] },
       { slug: 'configuracion', titulo: 'Configuración', icono: Settings, permisos: ['configuracion.gestionar'] },

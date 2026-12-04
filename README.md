@@ -346,8 +346,33 @@ crear roles nuevos para campo, oficina o portal. **Alcance por zona:** un rol co
 - Ficha con horas, extras, retardos y faltas de los últimos 30 días.
 
 ### Reportes
-Por sitio: turnos, cobertura %, faltas, horas, materiales valorizados, cumplimiento de
-recorridos y reclamos. Horas por persona y consumo de materiales. Todo exportable a Excel.
+Catálogo de 19 consultas en `/panel/reportes`, agrupadas por área. Cada rol ve sólo las de su
+sector: cada reporte declara los permisos que lo habilitan (`lib/domain/reportes.ts`) y,
+además, RLS filtra los datos por empresa y zona. Todos tienen período (atajos: hoy, 7 y 30
+días, este mes, mes anterior), filtro por sitio cuando aplica, indicadores, tabla con barras,
+Excel (números crudos, minutos en horas decimales) e impresión a PDF.
+
+| Área | Reportes | Permiso |
+|---|---|---|
+| Dirección | Resumen por sitio | `reportes.ver` |
+| Operación | Asistencia día por día · Fichajes con problemas | `asistencia.ver` |
+| Operación | Faltas y cobertura por sitio | `ausencias.ver` |
+| Personal | Horas por persona | `horas.ver` o `prenomina.ver` |
+| Personal | Llegadas tarde y salidas anticipadas | `horas.ver` |
+| Personal | Ausentismo por persona · Licencias por tipo | `ausencias.ver` (licencias: también `personal.ver`) |
+| Materiales | Materiales más pedidos · Pedidos por sitio | `pedidos.ver` |
+| Materiales | Consumo de materiales · Gasto por sitio · Stock bajo mínimo | `stock.ver` |
+| Materiales | Compras por proveedor | `compras.gestionar` |
+| Calidad | Reclamos por sitio | `reclamos.ver` o `reclamos.gestionar` |
+| Calidad | Cumplimiento de recorridos | `recorridos.gestionar` o `reportes.ver` |
+| Calidad | Checklists realizados | `checklists.gestionar` |
+| Comercial | Embudo de prospectos | `prospectos.gestionar` |
+| Comercial | Cotizaciones | `cotizador.usar` |
+
+Con los roles por defecto: Dirección ve los 19; Operaciones, todos salvo compras y
+comercial; Administración/RRHH, asistencia, personal y horas, consumo, stock y compras;
+Depósito, sólo materiales y compras; Comercial, embudo, cotizaciones, reclamos, recorridos y
+el resumen por sitio. Para ajustarlo se cambian los permisos del rol en Usuarios y roles.
 
 ### Auditoría y configuración
 - Auditoría: quién cambió qué y cuándo, con el antes y el después, filtrable por módulo.

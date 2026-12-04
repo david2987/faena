@@ -27,6 +27,7 @@ Leyenda: ✅ implementado · 🟡 implementado sin verificar contra una base rea
 | Reclamos | QR público con límite por hora, dos relojes | Bandeja, respuesta, métricas | — | 🟡 |
 | Portal de cliente | RLS por `cliente_id` | — | `/portal`: reclamos y alta | 🟡 |
 | Comercial | parámetros versionados, cotizaciones, prospectos | Cotizador, propuesta PDF, embudo | — | 🟡 |
+| Reportes | — (lectura con RLS) | Catálogo de 19 reportes por área y permiso, período, sitio, indicadores, Excel y PDF | — | ✅ |
 | Sistema | roles, permisos, auditoría, notificaciones, realtime | Usuarios y roles, auditoría, configuración | — | 🟡 |
 
 ## Correcciones

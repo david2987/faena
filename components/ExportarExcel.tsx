@@ -1,4 +1,5 @@
 'use client';
+import { Download } from 'lucide-react';
 
 export interface ColumnaExcel {
   clave: string;
@@ -27,7 +28,7 @@ export function ExportarExcel({ nombre, columnas, filas }: { nombre: string; col
   }
   return (
     <button type="button" className="btn-secundario" onClick={exportar} disabled={filas.length === 0}>
-      ⬇ Excel
+      <Download className="size-4" /> Excel
     </button>
   );
 }

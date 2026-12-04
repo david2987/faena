@@ -180,6 +180,17 @@ alcance propio); `cliente` (portal). Cada rol tiene `superficie` (panel|campo|po
 5. Tabla(s) nuevas → migración con RLS + auditoría.
 6. Actualizar `docs/ESTADO.md`.
 
+## 6b. Reportes
+
+- Catálogo en `lib/domain/reportes.ts` (`REPORTES`: clave, área, permisos — alcanza uno —,
+  `porSitio`, `sinPeriodo`). La sección del menú se habilita con `PERMISOS_REPORTES`.
+- Consultas en `lib/reportes.ts` (server-only): un ejecutor por clave que devuelve
+  `{ columnas, filas, kpis, nota }`. Tipos de columna: entero, decimal, dinero, pct, minutos,
+  horas, fecha; `barra: true` dibuja la barra proporcional. La UI y el Excel son genéricos
+  (`app/panel/reportes/`).
+- Reporte nuevo: agregarlo a `REPORTES` con permisos que coincidan con los que dan LECTURA por
+  RLS a sus tablas (si no, se ve vacío), agregar su ejecutor y su ícono, y ajustar el test.
+
 ## 7. Comandos
 
 ```

@@ -1,111 +1,173 @@
+import Link from 'next/link';
+import {
+  AlarmClock, AlertTriangle, BarChart3, Boxes, Building2, CalendarCheck2, ChevronLeft, ChevronRight, ClipboardCheck, FileText,
+  Filter, Fingerprint, ListChecks, MessageSquareWarning, PackageCheck, PackageSearch, PlaneTakeoff, ShoppingCart, Timer,
+  TrendingUp, UserX, Wallet, type LucideIcon,
+} from 'lucide-react';
 import { ExportarExcel } from '@/components/ExportarExcel';
-import { Encabezado, Pestanas, Vacio } from '@/components/ui';
+import { Imprimir } from '@/components/Imprimir';
+import { Aviso, Encabezado, Stat, Vacio } from '@/components/ui';
 import { requirePermiso } from '@/lib/auth';
-import { hoy, q, rangoDias } from '@/lib/consultas';
-import { formatearMinutos as fm } from '@/lib/domain/horas';
-import { sumarDias } from '@/lib/domain/tz';
-import { dinero, numero } from '@/lib/formato';
-import { calcularHorasPeriodo } from '@/lib/horasServidor';
+import { hoy, q } from '@/lib/consultas';
+import { AREAS_REPORTE, buscarReporte, normalizarPeriodo, PERMISOS_REPORTES, periodosRapidos, puedeVerReporte, reportesVisibles } from '@/lib/domain/reportes';
+import { fecha } from '@/lib/formato';
+import { ejecutarReporte, type ResultadoReporte } from '@/lib/reportes';
 import { createClient } from '@/lib/supabase/server';
+import { filasExcel, TablaReporte } from './TablaReporte';
 
 export const metadata = { title: 'Reportes' };
 
+const ICONOS: Record<string, LucideIcon> = {
+  'resumen-sitios': Building2, 'asistencia-diaria': CalendarCheck2, 'fichajes-observados': Fingerprint, 'cobertura-faltas': UserX,
+  'horas-persona': Timer, puntualidad: AlarmClock, ausentismo: UserX, licencias: PlaneTakeoff,
+  'mas-pedidos': PackageSearch, 'pedidos-sitio': PackageCheck, 'consumo-materiales': Boxes, 'consumo-sitio': Wallet,
+  'stock-critico': AlertTriangle, 'compras-proveedor': ShoppingCart, 'reclamos-sitio': MessageSquareWarning,
+  recorridos: ClipboardCheck, checklists: ListChecks, embudo: TrendingUp, cotizaciones: FileText,
+};
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export default async function Reportes({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
-  const perfil = await requirePermiso('reportes.ver');
+  const perfil = await requirePermiso(...PERMISOS_REPORTES);
   const sp = await searchParams;
-  const tz = perfil.empresa.zona_horaria;
-  const hasta = q(sp, 'hasta') ?? hoy(tz);
-  const desde = q(sp, 'desde') ?? sumarDias(hasta, -29);
-  const vista = q(sp, 'vista') ?? 'sitios';
-  const r = rangoDias(desde, hasta, tz);
-  const m = perfil.empresa.moneda;
-  const supabase = await createClient();
+  const visibles = reportesVisibles(perfil.permisos);
+  const def = buscarReporte(q(sp, 'r'));
 
-  const [{ data: sitios }, { data: turnos }, { data: faltas }, { data: consumos }, { data: recorridos }, { data: reclamos }, horas] = await Promise.all([
-    supabase.from('sitios').select('id, nombre').order('nombre'),
-    supabase.from('turnos').select('sitio_id, estado, empleado_id').gte('inicio', r.desde).lt('inicio', r.hasta).neq('estado', 'cancelado'),
-    supabase.from('faltas').select('sitio_id, estado, motivo').gte('detectada_en', r.desde).lt('detectada_en', r.hasta),
-    supabase.from('stock_movimientos').select('sitio_id, material_id, cantidad, costo_unitario, materiales(codigo, nombre, unidad)').eq('tipo', 'consumo').gte('created_at', r.desde).lt('created_at', r.hasta),
-    supabase.from('recorridos').select('sitio_id, cumplimiento_pct').eq('estado', 'cerrado').gte('cerrado_en', r.desde).lt('cerrado_en', r.hasta),
-    supabase.from('reclamos').select('sitio_id, estado').gte('created_at', r.desde).lt('created_at', r.hasta),
-    calcularHorasPeriodo(perfil, desde, hasta),
-  ]);
-
-  const porSitio = (sitios ?? []).map((s) => {
-    const ts = (turnos ?? []).filter((t) => t.sitio_id === s.id);
-    const conEntrada = ts.filter((t) => t.estado === 'en_curso' || t.estado === 'completado').length;
-    const fs = (faltas ?? []).filter((f) => f.sitio_id === s.id);
-    const mat = (consumos ?? []).filter((c) => c.sitio_id === s.id).reduce((a, c) => a + Number(c.cantidad) * Number(c.costo_unitario ?? 0), 0);
-    const rec = (recorridos ?? []).filter((x) => x.sitio_id === s.id);
-    const hs = horas.jornadas.filter((j) => j.sitio === s.nombre).reduce((a, j) => a + j.trabajadosMin, 0);
-    return {
-      sitio: s.nombre, turnos: ts.length, cobertura: ts.length ? Math.round((100 * conEntrada) / ts.length) : null,
-      faltas: fs.length, faltasCubiertas: fs.filter((f) => f.estado === 'cubierta').length, horas: fm(hs), materiales: Math.round(mat),
-      recorridos: rec.length, cumplimiento: rec.length ? Math.round(rec.reduce((a, x) => a + Number(x.cumplimiento_pct), 0) / rec.length) : null,
-      reclamos: (reclamos ?? []).filter((x) => x.sitio_id === s.id).length,
-    };
-  }).filter((x) => x.turnos || x.materiales || x.reclamos || x.recorridos);
-
-  const porMaterial = new Map<string, { codigo: string; material: string; unidad: string; cantidad: number; valor: number }>();
-  for (const c of consumos ?? []) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const mt = c.materiales as any;
-    const x = porMaterial.get(c.material_id) ?? { codigo: mt?.codigo, material: mt?.nombre, unidad: mt?.unidad, cantidad: 0, valor: 0 };
-    x.cantidad += Number(c.cantidad);
-    x.valor += Number(c.cantidad) * Number(c.costo_unitario ?? 0);
-    porMaterial.set(c.material_id, x);
+  // ---------- catálogo ----------
+  if (!def || !puedeVerReporte(perfil.permisos, def)) {
+    return (
+      <div>
+        <Encabezado eyebrow="Empresa" titulo="Reportes" descripcion="Las consultas más pedidas, listas para filtrar por período y sitio y bajar a Excel. Ves los reportes de tu área." />
+        {def && <div className="mb-4"><Aviso tono="error">Tu rol no tiene acceso a ese reporte.</Aviso></div>}
+        <div className="space-y-8">
+          {AREAS_REPORTE.map((a) => {
+            const rs = visibles.filter((r) => r.area === a.clave);
+            if (!rs.length) return null;
+            return (
+              <section key={a.clave}>
+                <div className="eyebrow mb-3">{a.titulo}</div>
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                  {rs.map((r) => {
+                    const I = ICONOS[r.clave] ?? BarChart3;
+                    return (
+                      <Link key={r.clave} href={`/panel/reportes?r=${r.clave}`} className="card card-hover group flex items-start gap-3.5">
+                        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-marca-50 text-marca-600 ring-1 ring-inset ring-marca-600/15 dark:bg-marca-400/10 dark:text-marca-400">
+                          <I className="size-5" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-center justify-between gap-2 font-medium text-zinc-900 dark:text-white">
+                            {r.titulo}
+                            <ChevronRight className="size-4 shrink-0 text-zinc-400 transition group-hover:translate-x-0.5 group-hover:text-marca-600" />
+                          </span>
+                          <span className="mt-1 block text-sm text-zinc-500 dark:text-zinc-400">{r.descripcion}</span>
+                        </span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      </div>
+    );
   }
-  const { data: empleados } = await supabase.from('empleados').select('id, legajo, nombre, apellido');
-  const nombres = new Map((empleados ?? []).map((e) => [e.id, e]));
-  const porPersona = [...horas.resumen.entries()].map(([id, h]) => ({
-    legajo: nombres.get(id)?.legajo, persona: `${nombres.get(id)?.apellido ?? ''}, ${nombres.get(id)?.nombre ?? ''}`,
-    jornadas: h.jornadas, trabajadas: fm(h.trabajadosMin), extra: fm(h.extraMin), nocturnas: fm(h.nocturnosMin), retardo: h.retardoMin, incompletas: h.incompletas,
-  })).sort((a, b) => a.persona.localeCompare(b.persona));
 
-  const base = `/panel/reportes?desde=${desde}&hasta=${hasta}`;
+  // ---------- reporte ----------
+  const tz = perfil.empresa.zona_horaria;
+  const hoyLocal = hoy(tz);
+  const { desde, hasta } = normalizarPeriodo(q(sp, 'desde'), q(sp, 'hasta'), hoyLocal);
+  const sitioPedido = q(sp, 'sitio');
+  const sitioId = def.porSitio && sitioPedido && UUID.test(sitioPedido) ? sitioPedido : undefined;
+
+  const supabase = await createClient();
+  const sitios = def.porSitio ? (await supabase.from('sitios').select('id, nombre').order('nombre')).data ?? [] : [];
+
+  let res: ResultadoReporte | null = null;
+  let error: string | null = null;
+  try {
+    res = await ejecutarReporte(def, perfil, { desde, hasta, sitioId });
+  } catch (e) {
+    console.error(`Reporte ${def.clave} falló:`, e);
+    error = (e as Error).message;
+  }
+
+  const area = AREAS_REPORTE.find((a) => a.clave === def.area)?.titulo;
+  const url = (p: Record<string, string | undefined>) => {
+    const u = new URLSearchParams({ r: def.clave, desde, hasta, ...(sitioId ? { sitio: sitioId } : {}) });
+    for (const [k, v] of Object.entries(p)) if (v) u.set(k, v); else u.delete(k);
+    return `/panel/reportes?${u}`;
+  };
+  const sitioNombre = sitios.find((s) => s.id === sitioId)?.nombre;
+  const excel = res ? filasExcel(res.columnas, res.filas) : null;
+  const archivo = `${def.clave}_${def.sinPeriodo ? hoyLocal : `${desde}_${hasta}`}`;
+
   return (
     <div>
-      <Encabezado titulo="Reportes" descripcion="Todo exportable a Excel." />
-      <form className="card mb-4 flex flex-wrap items-end gap-3">
-        <div><label>Desde</label><input type="date" name="desde" defaultValue={desde} className="input" /></div>
-        <div><label>Hasta</label><input type="date" name="hasta" defaultValue={hasta} className="input" /></div>
-        <input type="hidden" name="vista" value={vista} /><button className="btn-secundario">Actualizar</button>
-      </form>
-      <Pestanas activa={vista} items={[{ clave: 'sitios', label: 'Por sitio', href: `${base}&vista=sitios` }, { clave: 'personas', label: 'Horas por persona', href: `${base}&vista=personas` }, { clave: 'materiales', label: 'Consumo de materiales', href: `${base}&vista=materiales` }]} />
+      <Link href="/panel/reportes" className="no-print mb-3 inline-flex items-center gap-1 text-sm text-zinc-500 hover:text-zinc-900 dark:hover:text-white">
+        <ChevronLeft className="size-4" /> Todos los reportes
+      </Link>
+      <Encabezado eyebrow={area} titulo={def.titulo} descripcion={def.descripcion}>
+        {excel && <ExportarExcel nombre={archivo} filas={excel.datos} columnas={excel.cols} />}
+        <Imprimir />
+      </Encabezado>
 
-      {vista === 'sitios' && (porSitio.length === 0 ? <Vacio>Sin datos en el período.</Vacio> : (
-        <>
-          <div className="mb-2 flex justify-end"><ExportarExcel nombre={`reporte_sitios_${desde}_${hasta}`} filas={porSitio} columnas={[
-            { clave: 'sitio', titulo: 'Sitio', ancho: 26 }, { clave: 'turnos', titulo: 'Turnos' }, { clave: 'cobertura', titulo: 'Cobertura %' }, { clave: 'faltas', titulo: 'Faltas' },
-            { clave: 'faltasCubiertas', titulo: 'Faltas cubiertas' }, { clave: 'horas', titulo: 'Horas' }, { clave: 'materiales', titulo: 'Materiales ($)' },
-            { clave: 'recorridos', titulo: 'Recorridos' }, { clave: 'cumplimiento', titulo: 'Cumplimiento %' }, { clave: 'reclamos', titulo: 'Reclamos' }]} /></div>
-          <div className="tabla-wrap"><table>
-            <thead><tr><th>Sitio</th><th>Turnos</th><th>Cobertura</th><th>Faltas</th><th>Horas</th><th className="text-right">Materiales</th><th>Recorridos</th><th>Cumplimiento</th><th>Reclamos</th></tr></thead>
-            <tbody>{porSitio.map((x) => (
-              <tr key={x.sitio}><td>{x.sitio}</td><td>{x.turnos}</td><td>{x.cobertura == null ? '—' : `${x.cobertura}%`}</td><td>{x.faltas} <span className="muted text-xs">({x.faltasCubiertas} cubiertas)</span></td>
-                <td className="tabular-nums">{x.horas}</td><td className="text-right tabular-nums">{dinero(x.materiales, m)}</td><td>{x.recorridos}</td><td>{x.cumplimiento == null ? '—' : `${x.cumplimiento}%`}</td><td>{x.reclamos}</td></tr>
-            ))}</tbody>
-          </table></div>
-        </>
-      ))}
+      <p className="mb-4 hidden text-sm print:block">
+        {def.sinPeriodo ? `Al ${fecha(hoyLocal)}` : `Del ${fecha(desde)} al ${fecha(hasta)}`}{sitioNombre ? ` · ${sitioNombre}` : ''} · {perfil.empresa.nombre}
+      </p>
 
-      {vista === 'personas' && (porPersona.length === 0 ? <Vacio>Sin jornadas.</Vacio> : (
-        <>
-          <div className="mb-2 flex justify-end"><ExportarExcel nombre={`horas_personas_${desde}_${hasta}`} filas={porPersona} columnas={[
-            { clave: 'legajo', titulo: 'Legajo' }, { clave: 'persona', titulo: 'Persona', ancho: 28 }, { clave: 'jornadas', titulo: 'Jornadas' }, { clave: 'trabajadas', titulo: 'Trabajadas' },
-            { clave: 'extra', titulo: 'Extra' }, { clave: 'nocturnas', titulo: 'Nocturnas' }, { clave: 'retardo', titulo: 'Retardo (min)' }, { clave: 'incompletas', titulo: 'Sin salida' }]} /></div>
-          <div className="tabla-wrap"><table><thead><tr><th>Legajo</th><th>Persona</th><th>Jornadas</th><th>Trabajadas</th><th>Extra</th><th>Nocturnas</th><th>Retardo</th><th>Sin salida</th></tr></thead>
-            <tbody>{porPersona.map((x) => <tr key={x.legajo + x.persona}><td>{x.legajo}</td><td>{x.persona}</td><td>{x.jornadas}</td><td>{x.trabajadas}</td><td>{x.extra}</td><td>{x.nocturnas}</td><td>{x.retardo} min</td><td>{x.incompletas}</td></tr>)}</tbody></table></div>
-        </>
-      ))}
+      <div className="no-print card mb-5">
+        {!def.sinPeriodo && (
+          <div className="mb-3 flex flex-wrap gap-1.5">
+            {periodosRapidos(hoyLocal).map((p) => {
+              const activo = p.desde === desde && p.hasta === hasta;
+              return (
+                <Link key={p.clave} href={url({ desde: p.desde, hasta: p.hasta })}
+                  className={`rounded-full px-3 py-1 text-xs font-medium ring-1 ring-inset transition ${activo
+                    ? 'bg-marca-600 text-white ring-marca-600'
+                    : 'text-zinc-600 ring-zinc-900/10 hover:bg-zinc-50 dark:text-zinc-300 dark:ring-white/10 dark:hover:bg-white/5'}`}>
+                  {p.label}
+                </Link>
+              );
+            })}
+          </div>
+        )}
+        <form className="flex flex-wrap items-end gap-3">
+          <input type="hidden" name="r" value={def.clave} />
+          {def.sinPeriodo ? (
+            <><input type="hidden" name="desde" value={desde} /><input type="hidden" name="hasta" value={hasta} /></>
+          ) : (
+            <>
+              <div><label>Desde</label><input type="date" name="desde" defaultValue={desde} max={hoyLocal} className="input" /></div>
+              <div><label>Hasta</label><input type="date" name="hasta" defaultValue={hasta} max={hoyLocal} className="input" /></div>
+            </>
+          )}
+          {def.porSitio && (
+            <div className="min-w-56">
+              <label>Sitio</label>
+              <select name="sitio" defaultValue={sitioId ?? ''} className="input">
+                <option value="">Todos los sitios</option>
+                {sitios.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}
+              </select>
+            </div>
+          )}
+          <button className="btn-primario"><Filter className="size-4" /> Aplicar</button>
+        </form>
+      </div>
 
-      {vista === 'materiales' && (porMaterial.size === 0 ? <Vacio>Sin consumos.</Vacio> : (
+      {error && <Aviso tono="error">{error}</Aviso>}
+      {res && (
         <>
-          <div className="mb-2 flex justify-end"><ExportarExcel nombre={`consumo_${desde}_${hasta}`} filas={[...porMaterial.values()]} columnas={[{ clave: 'codigo', titulo: 'Código' }, { clave: 'material', titulo: 'Material', ancho: 28 }, { clave: 'unidad', titulo: 'Unidad' }, { clave: 'cantidad', titulo: 'Cantidad' }, { clave: 'valor', titulo: 'Valor' }]} /></div>
-          <div className="tabla-wrap"><table><thead><tr><th>Código</th><th>Material</th><th className="text-right">Cantidad</th><th className="text-right">Valorizado</th></tr></thead>
-            <tbody>{[...porMaterial.values()].sort((a, b) => b.valor - a.valor).map((x) => <tr key={x.codigo}><td>{x.codigo}</td><td>{x.material}</td><td className="text-right">{numero(x.cantidad, 2)} {x.unidad}</td><td className="text-right">{dinero(x.valor, m)}</td></tr>)}</tbody></table></div>
+          {res.kpis.length > 0 && (
+            <div className={`mb-5 grid gap-3 sm:grid-cols-2 ${res.kpis.length >= 4 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'}`}>
+              {res.kpis.map((k) => <Stat key={k.etiqueta} etiqueta={k.etiqueta} valor={<span className="block truncate">{k.valor}</span>} detalle={k.detalle} tono={k.tono} />)}
+            </div>
+          )}
+          {res.filas.length === 0
+            ? <Vacio titulo="Sin datos">No hay registros para estos filtros. Probá con otro período{def.porSitio ? ' o sitio' : ''}.</Vacio>
+            : <TablaReporte columnas={res.columnas} filas={res.filas} moneda={perfil.empresa.moneda} />}
+          {res.nota && <p className="mt-3 text-xs text-zinc-500 dark:text-zinc-400">{res.nota}</p>}
         </>
-      ))}
+      )}
     </div>
   );
 }
