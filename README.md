@@ -11,7 +11,7 @@ reclamos por QR, cotizador paramétrico, CRM de prospectos y prenómina.
 > Proyecto originalmente documentado como "Faena" (dossier de producto 2026,
 > `Faena-Funcionalidades.pdf`). El nombre comercial definitivo es **Jornix**.
 
-| 22 | 4 | 37 | 9 | 1 |
+| 22 | 4 | 39 | 9 | 1 |
 |---|---|---|---|---|
 | secciones en el panel de oficina | superficies: campo, oficina, portal y QR | permisos asignables por rol | roles de fábrica | base de datos: el dato se carga una sola vez |
 
@@ -216,6 +216,33 @@ contrato. Jornix los calcula desde los fichajes reales contra el turno planifica
 - Los importes son **estimados de prenómina** para el liquidador de sueldos; no incluyen
   retenciones ni aportes.
 
+### Recibos con firma del empleado (migración 0015)
+
+*El empleado firma desde el celular; RRHH da el OK.*
+
+1. **Preparar** (prenómina validada): un recibo por persona con la foto inmutable de la
+   liquidación (`recibos.contenido`).
+2. **Adjuntar el PDF** del recibo legal que emite el liquidador de sueldos: de a uno, o en
+   lote asociando cada archivo por el legajo con que empieza su nombre (`D001.pdf`). Se
+   verifica que sea un PDF real y se guarda su huella SHA-256.
+3. **Publicar**: cada persona recibe el aviso y lo ve en la app (*Inicio* y *Más → Mis recibos*).
+4. **Firmar**: conforme o **en disconformidad** (con motivo), con firma en pantalla y el
+   **PIN** de nuevo. La constancia guarda fecha y hora del servidor, IP, dispositivo, la firma
+   y una huella SHA-256 del detalle + PDF. La firma la graba el servidor (`firmar_recibo`
+   sólo la ejecuta el service role): la IP y el dispositivo no vienen del cliente.
+5. **Aprobar** (RRHH): da el OK; si hubo disconformidad, la respuesta es obligatoria. O
+   **reemitir**: el recibo queda anulado con su firma y se crea una versión nueva.
+6. Recordatorio automático (pg_cron, diario) a quien no firma en 3 días.
+
+Estados: `borrador` → `publicado` → `firmado` / `observado` → `aprobado` (o `anulado`).
+Nada se escribe directo en la tabla: todo pasa por funciones; una vez firmada, la constancia
+no se modifica ni se borra (trigger). Permisos: `recibos.firmar` (supervisor, encargado,
+operario) y `recibos.gestionar` (RRHH, dirección).
+
+> La firma en Jornix es una **constancia de conformidad**. Si se quiere que reemplace la firma
+> del recibo en papel, validarlo antes con el estudio contable o laboral: el recibo digital
+> tiene requisitos propios de firma.
+
 ## 8. Materiales: pedidos, stock y compras
 
 *El campo pide, la oficina aprueba, el depósito entrega con firma.*
@@ -307,15 +334,15 @@ ajustable (20 m – 5 km) o polígono, zona horaria por sitio y QR de reclamos.
 |---|---|---|
 | Dirección | Panel | Todo. |
 | Operaciones | Panel | Panel, mapa, turnos, asistencia y correcciones, ausencias y cobertura, aprobación de pedidos, checklists, recorridos, reclamos, reportes. |
-| Administración / RRHH | Panel | Personal, asistencia, horas, prenómina (generar y validar), compras, reportes. |
+| Administración / RRHH | Panel | Personal, asistencia, horas, prenómina (generar y validar), recibos (publicar y aprobar firmas), compras, reportes. |
 | Depósito / Pañol | Panel | Catálogo, stock, aprobación y entrega de pedidos, compras. |
 | Comercial | Panel | Clientes y sitios, cotizador, prospectos, reportes. |
-| Supervisor | Campo | Fichar, ver su zona, asignar cubrefaltas, aprobar pedidos, recorridos, checklists. |
-| Encargado | Campo | Fichar, checklists (de su equipo), pedir materiales, pedir licencias. |
-| Operario | Campo | Fichar, checklists, pedir materiales, pedir licencias. |
+| Supervisor | Campo | Fichar, ver su zona, asignar cubrefaltas, aprobar pedidos, recorridos, checklists, firmar sus recibos. |
+| Encargado | Campo | Fichar, checklists (de su equipo), pedir materiales, pedir licencias, firmar sus recibos. |
+| Operario | Campo | Fichar, checklists, pedir materiales, pedir licencias, firmar sus recibos. |
 | Cliente | Portal | Sus reclamos y su estado. |
 
-### Los 37 permisos en 13 módulos
+### Los 39 permisos en 13 módulos
 
 | Módulo | Permisos |
 |---|---|
@@ -324,7 +351,7 @@ ajustable (20 m – 5 km) o polígono, zona horaria por sitio y QR de reclamos.
 | turnos | `turnos.ver`, `turnos.gestionar` |
 | ausencias | `ausencias.ver`, `cobertura.asignar`, `licencias.solicitar`, `licencias.aprobar` |
 | horas | `horas.ver` |
-| prenomina | `prenomina.ver`, `prenomina.generar`, `prenomina.validar` |
+| prenomina | `prenomina.ver`, `prenomina.generar`, `prenomina.validar`, `recibos.firmar`, `recibos.gestionar` |
 | personal | `personal.ver`, `personal.gestionar` |
 | pedidos | `pedidos.crear`, `pedidos.ver`, `pedidos.aprobar`, `pedidos.entregar` |
 | stock | `stock.ver`, `stock.mover`, `catalogo.gestionar` |
@@ -346,7 +373,7 @@ crear roles nuevos para campo, oficina o portal. **Alcance por zona:** un rol co
 - Ficha con horas, extras, retardos y faltas de los últimos 30 días.
 
 ### Reportes
-Catálogo de 19 consultas en `/panel/reportes`, agrupadas por área. Cada rol ve sólo las de su
+Catálogo de 20 consultas en `/panel/reportes`, agrupadas por área. Cada rol ve sólo las de su
 sector: cada reporte declara los permisos que lo habilitan (`lib/domain/reportes.ts`) y,
 además, RLS filtra los datos por empresa y zona. Todos tienen período (atajos: hoy, 7 y 30
 días, este mes, mes anterior), filtro por sitio cuando aplica, indicadores, tabla con barras,
@@ -360,6 +387,7 @@ Excel (números crudos, minutos en horas decimales) e impresión a PDF.
 | Personal | Horas por persona | `horas.ver` o `prenomina.ver` |
 | Personal | Llegadas tarde y salidas anticipadas | `horas.ver` |
 | Personal | Ausentismo por persona · Licencias por tipo | `ausencias.ver` (licencias: también `personal.ver`) |
+| Personal | Firmas de recibos | `recibos.gestionar` |
 | Materiales | Materiales más pedidos · Pedidos por sitio | `pedidos.ver` |
 | Materiales | Consumo de materiales · Gasto por sitio · Stock bajo mínimo | `stock.ver` |
 | Materiales | Compras por proveedor | `compras.gestionar` |
@@ -369,8 +397,8 @@ Excel (números crudos, minutos en horas decimales) e impresión a PDF.
 | Comercial | Embudo de prospectos | `prospectos.gestionar` |
 | Comercial | Cotizaciones | `cotizador.usar` |
 
-Con los roles por defecto: Dirección ve los 19; Operaciones, todos salvo compras y
-comercial; Administración/RRHH, asistencia, personal y horas, consumo, stock y compras;
+Con los roles por defecto: Dirección ve los 20; Operaciones, todos salvo compras y
+comercial; Administración/RRHH, asistencia, personal, horas, firmas de recibos, consumo, stock y compras;
 Depósito, sólo materiales y compras; Comercial, embudo, cotizaciones, reclamos, recorridos y
 el resumen por sitio. Para ajustarlo se cambian los permisos del rol en Usuarios y roles.
 

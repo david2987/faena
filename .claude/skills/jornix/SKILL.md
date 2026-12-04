@@ -1,6 +1,6 @@
 ---
 name: jornix
-description: Conocimiento completo del producto Jornix (ex "Faena"), sistema de gestión operativa multi-empresa para PyMEs de servicios — fichaje con geocerca y selfie, turnos, faltas y cubrefaltas, horas y prenómina, pedidos/stock/compras, checklists, recorridos, reclamos por QR, cotizador, CRM, roles y 37 permisos. Usar SIEMPRE que se trabaje en este repositorio (Next.js 15 + Supabase) o se pregunte por reglas de negocio, modelo de datos, permisos, cálculos de horas/prenómina/cotizador o cómo agregar un módulo o sección.
+description: Conocimiento completo del producto Jornix (ex "Faena"), sistema de gestión operativa multi-empresa para PyMEs de servicios — fichaje con geocerca y selfie, turnos, faltas y cubrefaltas, horas y prenómina, pedidos/stock/compras, checklists, recorridos, reclamos por QR, cotizador, CRM, roles y 39 permisos, recibos con firma. Usar SIEMPRE que se trabaje en este repositorio (Next.js 15 + Supabase) o se pregunte por reglas de negocio, modelo de datos, permisos, cálculos de horas/prenómina/cotizador o cómo agregar un módulo o sección.
 ---
 
 # Jornix — conocimiento del proyecto
@@ -38,10 +38,10 @@ Definidas en `lib/navegacion.ts` (fuente única; cada sección declara el permis
 Regla de UI: **lo que el rol no puede hacer, no se le muestra** (filtrar menú y botones con
 `puede(perfil, 'permiso')`), pero la seguridad real está en RLS/funciones SQL.
 
-## 3. Roles (9) y permisos (37 en 13 módulos)
+## 3. Roles (9) y permisos (39 en 13 módulos)
 
 Catálogo único en `lib/domain/permisos.ts` (espejado en `supabase/migrations/0009_permisos.sql`). Si se agrega
-un permiso, actualizar ambos y el test `permisos.test.ts` (que verifica 37/13 — ajustarlo
+un permiso, actualizar ambos y el test `permisos.test.ts` (que verifica 39/13 — ajustarlo
 conscientemente).
 
 | Módulo | Permisos |
@@ -51,7 +51,7 @@ conscientemente).
 | turnos | turnos.ver, turnos.gestionar |
 | ausencias | ausencias.ver, cobertura.asignar, licencias.solicitar, licencias.aprobar |
 | horas | horas.ver |
-| prenomina | prenomina.ver, prenomina.generar, prenomina.validar |
+| prenomina | prenomina.ver, prenomina.generar, prenomina.validar, recibos.firmar, recibos.gestionar |
 | personal | personal.ver, personal.gestionar |
 | pedidos | pedidos.crear, pedidos.ver, pedidos.aprobar, pedidos.entregar |
 | stock | stock.ver, stock.mover, catalogo.gestionar |
@@ -97,6 +97,17 @@ alcance propio); `cliente` (portal). Cada rol tiene `superficie` (panel|campo|po
   injustificadas; licencia paga aprobada NO descuenta.
 - Bonos y descuentos manuales. No incluye retenciones/aportes (es estimado).
 - `borrador` → `validada` (permiso `prenomina.validar`): trigger congela para siempre.
+
+### Recibos (0015, `lib/domain/recibos.ts`, `lib/recibos.ts`)
+- Prenómina validada → `preparar_recibos` (borrador, `contenido` = foto jsonb del ítem) →
+  `adjuntar_pdf_recibo` (PDF legal + SHA-256) → `publicar_recibos` (aviso) → el empleado firma
+  en `/campo/recibos/[id]` → `aprobar_recibo` (respuesta obligatoria si es disconforme) o
+  `reemitir_recibo` (anula y crea versión+1 en borrador).
+- `firmar_recibo(p_perfil, …)` SÓLO service role: la action verifica el PIN (`pinCorrecto`,
+  cliente sin cookies), limita intentos (`firma:<perfil>`) y graba IP/dispositivo.
+  `hash` = SHA-256(contenido + pdf_hash). Trigger: firmada no cambia; nunca se borra.
+- PDFs del empleado se sirven con `urlsDeRecibos` (firma URLs con admin sólo de recibos que
+  el usuario ya leyó por RLS). Recordatorio diario `recordar_recibos()` (pg_cron).
 
 ### Faltas y cobertura
 - `pg_cron` cada 5 min ejecuta `detectar_faltas()`: turnos `planificado` sin entrada pasada

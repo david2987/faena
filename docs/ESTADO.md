@@ -27,6 +27,7 @@ Leyenda: ✅ implementado · 🟡 implementado sin verificar contra una base rea
 | Reclamos | QR público con límite por hora, dos relojes | Bandeja, respuesta, métricas | — | 🟡 |
 | Portal de cliente | RLS por `cliente_id` | — | `/portal`: reclamos y alta | 🟡 |
 | Comercial | parámetros versionados, cotizaciones, prospectos | Cotizador, propuesta PDF, embudo | — | 🟡 |
+| Recibos y firma | `recibos`, funciones de preparar/publicar/firmar/aprobar/reemitir, constancia inmutable, recordatorio pg_cron | Recibos y firmas por prenómina, PDF en lote, OK de RRHH, reporte de firmas | Mis recibos, firma + PIN, conforme o en disconformidad | ✅ |
 | Reportes | — (lectura con RLS) | Catálogo de 19 reportes por área y permiso, período, sitio, indicadores, Excel y PDF | — | ✅ |
 | Sistema | roles, permisos, auditoría, notificaciones, realtime | Usuarios y roles, auditoría, configuración | — | 🟡 |
 
@@ -55,6 +56,8 @@ Leyenda: ✅ implementado · 🟡 implementado sin verificar contra una base rea
   notificaciones sólo internos, cabeceras HTTP de seguridad, zod 4 y PostCSS actualizado.
 
 ## Pendiente
+
+- Ejecutar `supabase/migrations/0015_recibos.sql` en producción (recibos, permisos `recibos.*`).
 
 - ⏳ Aplicar las migraciones en el proyecto Supabase real.
 - ⏳ Pasar a pgTAP las pruebas de aislamiento entre empresas que hoy corren en PGlite.

@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import {
-  AlarmClock, AlertTriangle, BarChart3, Boxes, Building2, CalendarCheck2, ChevronLeft, ChevronRight, ClipboardCheck, FileText,
+  AlarmClock, AlertTriangle, BarChart3, Boxes, Building2, CalendarCheck2, ChevronLeft, ChevronRight, ClipboardCheck, FileSignature, FileText,
   Filter, Fingerprint, ListChecks, MessageSquareWarning, PackageCheck, PackageSearch, PlaneTakeoff, ShoppingCart, Timer,
   TrendingUp, UserX, Wallet, type LucideIcon,
 } from 'lucide-react';
@@ -19,7 +19,7 @@ export const metadata = { title: 'Reportes' };
 
 const ICONOS: Record<string, LucideIcon> = {
   'resumen-sitios': Building2, 'asistencia-diaria': CalendarCheck2, 'fichajes-observados': Fingerprint, 'cobertura-faltas': UserX,
-  'horas-persona': Timer, puntualidad: AlarmClock, ausentismo: UserX, licencias: PlaneTakeoff,
+  'horas-persona': Timer, puntualidad: AlarmClock, ausentismo: UserX, licencias: PlaneTakeoff, 'recibos-firmas': FileSignature,
   'mas-pedidos': PackageSearch, 'pedidos-sitio': PackageCheck, 'consumo-materiales': Boxes, 'consumo-sitio': Wallet,
   'stock-critico': AlertTriangle, 'compras-proveedor': ShoppingCart, 'reclamos-sitio': MessageSquareWarning,
   recorridos: ClipboardCheck, checklists: ListChecks, embudo: TrendingUp, cotizaciones: FileText,

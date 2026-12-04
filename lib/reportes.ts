@@ -317,6 +317,40 @@ const EJECUTORES: Record<string, Ejecutor> = {
     };
   },
 
+  'recibos-firmas': async (c) => {
+    const rs = datos(await c.sb.from('recibos').select('prenomina_id, estado, publicado_en, firmado_en, prenominas(nombre, desde)')
+      .neq('estado', 'anulado').neq('estado', 'borrador').gte('publicado_en', c.r.desde).lt('publicado_en', c.r.hasta), 'recibos') as any[];
+    const g = agrupar(rs, (x) => x.prenomina_id, (x) => ({ liquidacion: x.prenominas?.nombre ?? '—', desde: x.prenominas?.desde ?? '', publicados: 0, sin_firmar: 0, conformes: 0, disconformes: 0, aprobados: 0, t: [] as number[] }),
+      (a, x) => {
+        a.publicados++;
+        if (x.estado === 'publicado') a.sin_firmar++;
+        else if (x.estado === 'observado') a.disconformes++;
+        else if (x.estado === 'aprobado') a.aprobados++;
+        if (x.estado === 'firmado') a.conformes++;
+        const h = horasEntre(x.publicado_en, x.firmado_en); if (h != null) a.t.push(h);
+      });
+    const filas = [...g.values()].map(({ t, desde, ...a }) => ({ ...a, firmados: pct(a.publicados - a.sin_firmar, a.publicados), demora: n1(promedio(t)), _d: desde }))
+      .sort((a, b) => b._d.localeCompare(a._d)).map(({ _d, ...a }) => a);
+    const sinFirmar = rs.filter((x) => x.estado === 'publicado').length;
+    const firm = pct(rs.length - sinFirmar, rs.length);
+    return {
+      columnas: [
+        { clave: 'liquidacion', titulo: 'Liquidación', ancho: 26 }, { clave: 'publicados', titulo: 'Publicados', tipo: 'entero' },
+        { clave: 'firmados', titulo: '% firmados', tipo: 'pct', barra: true }, { clave: 'sin_firmar', titulo: 'Sin firmar', tipo: 'entero' },
+        { clave: 'conformes', titulo: 'Conformes sin aprobar', tipo: 'entero' }, { clave: 'disconformes', titulo: 'En disconformidad', tipo: 'entero' },
+        { clave: 'aprobados', titulo: 'Aprobados', tipo: 'entero' }, { clave: 'demora', titulo: 'Demora media en firmar', tipo: 'horas' },
+      ],
+      filas,
+      kpis: [
+        { etiqueta: 'Recibos firmados', valor: fmtPct(firm), tono: firm == null ? undefined : firm === 100 ? 'ok' : 'alerta' },
+        { etiqueta: 'Sin firmar', valor: numero(sinFirmar), tono: sinFirmar ? 'alerta' : 'ok' },
+        { etiqueta: 'En disconformidad', valor: numero(rs.filter((x) => x.estado === 'observado').length), tono: rs.some((x) => x.estado === 'observado') ? 'peligro' : 'ok' },
+        { etiqueta: 'Demora en firmar', valor: fmtH(n1(promedio(rs.map((x) => horasEntre(x.publicado_en, x.firmado_en)).filter((h): h is number => h != null)))) },
+      ],
+      nota: 'Recibos vigentes publicados en el período (los reemitidos cuentan una sola vez, por su versión actual).',
+    };
+  },
+
   // ---------------- Materiales ----------------
   'mas-pedidos': async (c) => {
     let q = c.sb.from('pedido_items').select('material_id, cantidad, cantidad_entregada, pedido_id, materiales(codigo, nombre, unidad), pedidos!inner(created_at, estado, sitio_id)')

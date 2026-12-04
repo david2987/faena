@@ -42,6 +42,8 @@ export const PERMISOS = {
   'prenomina.ver': { modulo: 'prenomina', descripcion: 'Ver prenóminas' },
   'prenomina.generar': { modulo: 'prenomina', descripcion: 'Generar y ajustar prenóminas' },
   'prenomina.validar': { modulo: 'prenomina', descripcion: 'Validar (congelar) prenóminas' },
+  'recibos.firmar': { modulo: 'prenomina', descripcion: 'Ver y firmar sus propios recibos' },
+  'recibos.gestionar': { modulo: 'prenomina', descripcion: 'Publicar recibos y aprobar firmas' },
 
   'personal.ver': { modulo: 'personal', descripcion: 'Ver legajos' },
   'personal.gestionar': { modulo: 'personal', descripcion: 'Alta y edición de personal' },
@@ -102,7 +104,7 @@ export const ROLES_POR_DEFECTO: RolPorDefecto[] = [
     clave: 'administracion', nombre: 'Administración / RRHH', superficie: 'panel', alcance: 'empresa',
     permisos: [
       'panel.ver', 'personal.ver', 'personal.gestionar', 'asistencia.ver', 'asistencia.corregir', 'horas.ver',
-      'prenomina.ver', 'prenomina.generar', 'prenomina.validar', 'ausencias.ver', 'licencias.aprobar',
+      'prenomina.ver', 'prenomina.generar', 'prenomina.validar', 'recibos.gestionar', 'ausencias.ver', 'licencias.aprobar',
       'turnos.ver', 'compras.gestionar', 'stock.ver', 'reportes.ver',
     ],
   },
@@ -122,16 +124,16 @@ export const ROLES_POR_DEFECTO: RolPorDefecto[] = [
     permisos: [
       'fichaje.marcar', 'turnos.ver', 'ausencias.ver', 'cobertura.asignar', 'asistencia.ver',
       'pedidos.crear', 'pedidos.ver', 'pedidos.aprobar', 'recorridos.gestionar', 'checklists.ejecutar',
-      'licencias.solicitar', 'reclamos.ver',
+      'licencias.solicitar', 'reclamos.ver', 'recibos.firmar',
     ],
   },
   {
     clave: 'encargado', nombre: 'Encargado', superficie: 'campo', alcance: 'propio',
-    permisos: ['fichaje.marcar', 'checklists.ejecutar', 'pedidos.crear', 'licencias.solicitar'],
+    permisos: ['fichaje.marcar', 'checklists.ejecutar', 'pedidos.crear', 'licencias.solicitar', 'recibos.firmar'],
   },
   {
     clave: 'operario', nombre: 'Operario', superficie: 'campo', alcance: 'propio',
-    permisos: ['fichaje.marcar', 'checklists.ejecutar', 'pedidos.crear', 'licencias.solicitar'],
+    permisos: ['fichaje.marcar', 'checklists.ejecutar', 'pedidos.crear', 'licencias.solicitar', 'recibos.firmar'],
   },
   { clave: 'cliente', nombre: 'Cliente', superficie: 'portal', alcance: 'propio', permisos: ['reclamos.ver'] },
 ];

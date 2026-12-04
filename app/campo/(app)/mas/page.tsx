@@ -1,4 +1,4 @@
-import { CalendarPlus, ChevronDown, ClipboardCheck, LogOut, Megaphone, UserX } from 'lucide-react';
+import { CalendarPlus, ChevronDown, ChevronRight, ClipboardCheck, FileSignature, LogOut, Megaphone, UserX } from 'lucide-react';
 import Link from 'next/link';
 import { FormAccion } from '@/components/FormAccion';
 import { TemaToggle } from '@/components/TemaToggle';
@@ -28,6 +28,11 @@ export default async function Mas() {
         <Avatar nombre={perfil.nombre} className="size-14 text-lg" />
         <div><div className="text-lg font-semibold">{perfil.nombre}</div><div className="muted text-sm">{perfil.rol.nombre} · {perfil.empresa.nombre}</div></div>
       </div>
+      {p.has('recibos.firmar') && perfil.empleado_id && (
+        <Link href="/campo/recibos" className="card card-hover flex items-center gap-3 font-semibold">
+          <FileSignature className="size-5 text-marca-600 dark:text-marca-400" /><span className="flex-1">Mis recibos</span><ChevronRight className="size-4 text-zinc-400" />
+        </Link>
+      )}
       {(p.has('recorridos.gestionar') || p.has('cobertura.asignar')) && (
         <div className="grid grid-cols-2 gap-2">
           {p.has('recorridos.gestionar') && <Link href="/campo/recorridos" className="card card-hover flex flex-col items-center gap-2 text-sm font-medium"><span className="grid size-10 place-items-center rounded-xl bg-marca-50 text-marca-600 dark:bg-marca-400/10 dark:text-marca-300"><ClipboardCheck className="size-5" /></span>Recorridos</Link>}

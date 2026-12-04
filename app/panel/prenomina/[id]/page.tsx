@@ -1,4 +1,6 @@
+import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { FileSignature } from 'lucide-react';
 import { ExportarExcel } from '@/components/ExportarExcel';
 import { FormAccion } from '@/components/FormAccion';
 import { Aviso, Encabezado, Estado } from '@/components/ui';
@@ -27,6 +29,9 @@ export default async function DetallePrenomina({ params }: { params: Promise<{ i
     <div>
       <Encabezado titulo={pn.nombre} descripcion={`${fecha(pn.desde)} – ${fecha(pn.hasta)} · ${filas.length} personas · total ${dinero(total, m)}`}>
         <Estado valor={pn.estado} />
+        {!borrador && perfil.permisos.has('recibos.gestionar') && (
+          <Link href={`/panel/prenomina/${id}/recibos`} className="btn-primario"><FileSignature className="size-4" /> Recibos y firmas</Link>
+        )}
         <ExportarExcel nombre={`prenomina_${pn.desde}_${pn.hasta}`} filas={filas.map((i) => {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const e = i.empleados as any;

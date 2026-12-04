@@ -46,6 +46,8 @@ export const REPORTES: DefReporte[] = [
     descripcion: 'Ranking de impuntualidad: cantidad de llegadas tarde, minutos y jornadas sin salida.' },
   { clave: 'ausentismo', area: 'rrhh', titulo: 'Ausentismo por persona', permisos: ['ausencias.ver'], porSitio: true,
     descripcion: 'Faltas (justificadas o no) y días de licencia de cada persona.' },
+  { clave: 'recibos-firmas', area: 'rrhh', titulo: 'Firmas de recibos', permisos: ['recibos.gestionar'],
+    descripcion: 'Por liquidación: publicados, firmados, en disconformidad, aprobados y demora en firmar.' },
   { clave: 'licencias', area: 'rrhh', titulo: 'Licencias por tipo', permisos: ['ausencias.ver', 'personal.ver'],
     descripcion: 'Solicitudes, aprobadas y días de licencia por tipo (enfermedad, vacaciones…).' },
 
