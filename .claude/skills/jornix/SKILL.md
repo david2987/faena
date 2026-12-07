@@ -153,7 +153,7 @@ alcance propio); `cliente` (portal). Cada rol tiene `superficie` (panel|campo|po
   `lib/supabase/admin.ts` (service role) SOLO para: alta de usuarios, formulario QR público,
   cron. Nunca importarlo desde un componente cliente.
 - `lib/auth.ts`: `getPerfil()`, `requirePermiso('x.y')` en cada page/action del panel.
-- Server Actions en `app/**/actions.ts`, validar input con `zod`, devolver
+- Server Actions en `app/**/actions.ts`, validar input con `zod` usando los esquemas de `lib/validacion.ts` (`leer`, `id`, `idOpc`, `texto`, `numero`, `fecha`, `rutaInterna`, `itemsConPrefijo`…), devolver
   `{ ok: true } | { ok: false, error }`, luego `revalidatePath`.
 - Operaciones con varias escrituras o reglas de evidencia → función SQL `security definer`
   que re-verifica `tiene_permiso()` y `auth_empresa_id()`; la action sólo la invoca vía `rpc`.

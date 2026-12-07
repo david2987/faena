@@ -6,8 +6,22 @@ import { errorDe, requirePerfil, type Resultado } from '@/lib/auth';
 import { pinCorrecto } from '@/lib/recibos';
 import { subirDataUrl } from '@/lib/storage';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { id, leer, textoLibre } from '@/lib/validacion';
+import { z } from 'zod';
 
 type R = Resultado<unknown>;
+
+const esquema = z.object({
+  recibo_id: id('Recibo inválido'),
+  conformidad: z.enum(['conforme', 'disconforme'], { error: 'Elegí si estás conforme o no' }),
+  comentario: textoLibre(2000),
+  firma: z
+    .string({ error: 'Firmá en el recuadro' })
+    .startsWith('data:image/png;base64,', { error: 'Firmá en el recuadro' })
+    .max(1_500_000, { error: 'La firma es demasiado grande: borrala y volvé a firmar' }),
+  // El formato del PIN no se filtra acá: un PIN mal escrito cuenta como intento fallido
+  pin: z.string().max(50).optional().transform((v) => v ?? ''),
+});
 
 /**
  * Firma del recibo: se re-verifica el PIN (por si el celular quedó desbloqueado en otras
@@ -16,15 +30,10 @@ type R = Resultado<unknown>;
 export async function firmarRecibo(_: R | null, fd: FormData): Promise<R> {
   const perfil = await requirePerfil('campo');
   if (!perfil.empleado_id || !perfil.permisos.has('recibos.firmar')) return { ok: false, error: 'Tu usuario no puede firmar recibos' };
-  const id = String(fd.get('recibo_id') ?? '');
-  const conformidad = String(fd.get('conformidad') ?? '');
-  const comentario = String(fd.get('comentario') ?? '').trim();
-  const firma = String(fd.get('firma') ?? '');
-  const pin = String(fd.get('pin') ?? '');
-  if (conformidad !== 'conforme' && conformidad !== 'disconforme') return { ok: false, error: 'Elegí si estás conforme o no' };
+  const p = leer(esquema, fd);
+  if (!p.ok) return p;
+  const { recibo_id: id, conformidad, comentario, firma, pin } = p.data;
   if (conformidad === 'disconforme' && comentario.length < 5) return { ok: false, error: 'Contá por qué no estás conforme' };
-  if (!firma.startsWith('data:image/png;base64,')) return { ok: false, error: 'Firmá en el recuadro' };
-  if (firma.length > 1_500_000) return { ok: false, error: 'La firma es demasiado grande: borrala y volvé a firmar' };
 
   const clave = `firma:${perfil.id}`;
   if (await accesoBloqueado([{ clave, max: 5 }])) return { ok: false, error: MENSAJE_BLOQUEO };

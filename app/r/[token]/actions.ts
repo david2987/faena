@@ -3,8 +3,19 @@ import { errorDe, type Resultado } from '@/lib/auth';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { BUCKET, extensionPermitida } from '@/lib/storage';
+import { leer, textoOpc } from '@/lib/validacion';
+import { z } from 'zod';
 
 const MAX_FOTO = 5 * 1024 * 1024;
+
+const esquema = z.object({
+  token: z.string({ error: 'Código QR inválido' }).trim().min(1, { error: 'Código QR inválido' }).max(200, { error: 'Código QR inválido' }),
+  descripcion: z.string({ error: 'Contanos qué pasó' }).trim().min(5, { error: 'Contanos qué pasó' }).max(2000, { error: 'Máximo 2000 caracteres' }),
+  ubicacion: textoOpc(300),
+  urgencia: z.enum(['baja', 'media', 'alta']).catch('media'),
+  contacto_nombre: textoOpc(200),
+  contacto_telefono: textoOpc(50),
+});
 
 /**
  * Alta pública de reclamos desde el QR del sitio (sin login).
@@ -12,9 +23,9 @@ const MAX_FOTO = 5 * 1024 * 1024;
  * La foto se sube con service role (el visitante es anónimo) y se borra si el alta falla.
  */
 export async function enviarReclamoQR(_: Resultado<unknown> | null, fd: FormData): Promise<Resultado<unknown>> {
-  const token = String(fd.get('token') ?? '');
-  const descripcion = String(fd.get('descripcion') ?? '').trim();
-  if (descripcion.length < 5) return { ok: false, error: 'Contanos qué pasó' };
+  const p = leer(esquema, fd);
+  if (!p.ok) return p;
+  const { token, descripcion } = p.data;
   const supabase = await createClient();
   const foto = fd.get('foto');
   let fotoPath: string | null = null;
@@ -30,9 +41,9 @@ export async function enviarReclamoQR(_: Resultado<unknown> | null, fd: FormData
     if (error) return { ok: false, error: 'No se pudo subir la foto' };
   }
   const { data, error } = await supabase.rpc('crear_reclamo_publico', {
-    p_token: token, p_descripcion: descripcion, p_ubicacion: String(fd.get('ubicacion') ?? '') || null,
-    p_urgencia: String(fd.get('urgencia') ?? 'media'), p_foto_path: fotoPath,
-    p_contacto_nombre: String(fd.get('contacto_nombre') ?? '') || null, p_contacto_telefono: String(fd.get('contacto_telefono') ?? '') || null,
+    p_token: token, p_descripcion: descripcion, p_ubicacion: p.data.ubicacion,
+    p_urgencia: p.data.urgencia, p_foto_path: fotoPath,
+    p_contacto_nombre: p.data.contacto_nombre, p_contacto_telefono: p.data.contacto_telefono,
   });
   if (error) {
     if (fotoPath) await admin.storage.from(BUCKET).remove([fotoPath]);

@@ -5,14 +5,31 @@ import { destinoPorSuperficie, emailDeCelular, getPerfil, type Resultado } from 
 import { esRutaInterna } from '@/lib/formato';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
+import { leer } from '@/lib/validacion';
+import { z } from 'zod';
+
+const esquemaEmail = z.object({
+  email: z.string({ error: 'Ingresá tu email' }).trim().toLowerCase().min(3, { error: 'Ingresá tu email' }).max(320),
+  password: z.string({ error: 'Ingresá tu contraseña' }).min(1, { error: 'Ingresá tu contraseña' }).max(200),
+});
+
+const esquemaCampo = z.object({
+  celular: z
+    .string({ error: 'Ingresá tu celular con código de área' })
+    .transform((v) => v.replace(/\D/g, ''))
+    .pipe(z.string().min(8, { error: 'Ingresá tu celular con código de área' }).max(20, { error: 'Ingresá tu celular con código de área' })),
+  pin: z.string({ error: 'El PIN tiene 6 dígitos' }).regex(/^\d{6}$/, { error: 'El PIN tiene 6 dígitos' }),
+});
 
 export async function ingresarEmail(_: Resultado<unknown> | null, fd: FormData): Promise<Resultado<unknown>> {
-  const email = String(fd.get('email') ?? '').trim().toLowerCase();
+  const p = leer(esquemaEmail, fd);
+  if (!p.ok) return p;
+  const { email, password } = p.data;
   const ip = await ipCliente();
   const claveMail = `mail:${email}`;
   if (await accesoBloqueado([{ clave: claveMail, max: 8 }, { clave: `ip:${ip}`, max: 30 }])) return { ok: false, error: MENSAJE_BLOQUEO };
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword({ email, password: String(fd.get('password') ?? '') });
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) {
     await registrarFallo([claveMail, `ip:${ip}`]);
     return { ok: false, error: 'Email o contraseña incorrectos' };
@@ -27,10 +44,9 @@ export async function ingresarEmail(_: Resultado<unknown> | null, fd: FormData):
 }
 
 export async function ingresarCampo(_: Resultado<unknown> | null, fd: FormData): Promise<Resultado<unknown>> {
-  const celular = String(fd.get('celular') ?? '').replace(/\D/g, '');
-  const pin = String(fd.get('pin') ?? '');
-  if (celular.length < 8) return { ok: false, error: 'Ingresá tu celular con código de área' };
-  if (!/^\d{6}$/.test(pin)) return { ok: false, error: 'El PIN tiene 6 dígitos' };
+  const p = leer(esquemaCampo, fd);
+  if (!p.ok) return p;
+  const { celular, pin } = p.data;
   const ip = await ipCliente();
   const claveCel = `cel:${celular}`;
   if (await accesoBloqueado([{ clave: claveCel, max: 5 }, { clave: `ip:${ip}`, max: 30 }])) return { ok: false, error: MENSAJE_BLOQUEO };

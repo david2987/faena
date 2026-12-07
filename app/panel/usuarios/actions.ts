@@ -4,17 +4,24 @@ import { DOMINIO_CAMPO, errorDe, requirePermiso, type Resultado } from '@/lib/au
 import { TODOS_LOS_PERMISOS } from '@/lib/domain/permisos';
 import { createClient } from '@/lib/supabase/server';
 import { altaUsuario } from '@/lib/usuarios';
+import { id, idsDe, leer, texto } from '@/lib/validacion';
+import { z } from 'zod';
 
 type R = Resultado<unknown>;
 
+const esquemaAlta = z.object({
+  nombre: texto('Nombre y email obligatorios', 200),
+  email: z.string({ error: 'Nombre y email obligatorios' }).trim().toLowerCase().pipe(z.email({ error: 'Email inválido' })),
+  password: z.string({ error: 'La contraseña debe tener al menos 8 caracteres' })
+    .min(8, { error: 'La contraseña debe tener al menos 8 caracteres' }).max(200),
+  rol_id: id('Elegí un rol de oficina'),
+});
+
 export async function crearUsuarioOficina(_: R | null, fd: FormData): Promise<R> {
   const perfil = await requirePermiso('usuarios.gestionar');
-  const email = String(fd.get('email') ?? '').trim().toLowerCase();
-  const password = String(fd.get('password') ?? '');
-  const nombre = String(fd.get('nombre') ?? '').trim();
-  const rolId = String(fd.get('rol_id') ?? '');
-  if (!email.includes('@') || !nombre) return { ok: false, error: 'Nombre y email obligatorios' };
-  if (password.length < 8) return { ok: false, error: 'La contraseña debe tener al menos 8 caracteres' };
+  const p = leer(esquemaAlta, fd);
+  if (!p.ok) return p;
+  const { email, password, nombre, rol_id: rolId } = p.data;
   if (email.endsWith(`@${DOMINIO_CAMPO}`)) return { ok: false, error: 'Ese dominio está reservado para la app de campo' };
   const supabase = await createClient();
   const { data: rol } = await supabase.from('roles').select('id, superficie').eq('id', rolId).maybeSingle();
@@ -30,12 +37,15 @@ export async function crearUsuarioOficina(_: R | null, fd: FormData): Promise<R>
 
 export async function actualizarUsuario(_: R | null, fd: FormData): Promise<R> {
   const perfil = await requirePermiso('usuarios.gestionar');
-  const id = String(fd.get('id') ?? '');
-  const rolId = String(fd.get('rol_id') ?? '');
+  const p = leer(z.object({ id: id('Usuario inválido'), rol_id: id('Elegí un rol') }), fd);
+  if (!p.ok) return p;
+  const { id: usuario, rol_id: rolId } = p.data;
   const activo = fd.get('activo') === 'on';
+  const zonasLeidas = idsDe(fd, 'zonas');
+  if (!zonasLeidas.ok) return zonasLeidas;
   const supabase = await createClient();
   const [{ data: actual }, { data: rol }] = await Promise.all([
-    supabase.from('perfiles').select('id, rol_id, roles(superficie)').eq('id', id).maybeSingle(),
+    supabase.from('perfiles').select('id, rol_id, roles(superficie)').eq('id', usuario).maybeSingle(),
     supabase.from('roles').select('id, superficie, alcance').eq('id', rolId).maybeSingle(),
   ]);
   if (!actual || !rol) return { ok: false, error: 'Usuario o rol inexistente' };
@@ -44,20 +54,20 @@ export async function actualizarUsuario(_: R | null, fd: FormData): Promise<R> {
   if (superficieActual && rol.superficie !== superficieActual) {
     return { ok: false, error: `Este usuario es de ${superficieActual}: elegí un rol de ${superficieActual}` };
   }
-  if (id === perfil.id) {
+  if (usuario === perfil.id) {
     if (!activo) return { ok: false, error: 'No podés desactivarte a vos mismo' };
     if (rolId !== actual.rol_id) return { ok: false, error: 'No podés cambiar tu propio rol: pedíselo a otro usuario de Dirección' };
   }
 
-  const { error } = await supabase.from('perfiles').update({ rol_id: rol.id, activo }).eq('id', id);
+  const { error } = await supabase.from('perfiles').update({ rol_id: rol.id, activo }).eq('id', usuario);
   if (error) return { ok: false, error: errorDe(error) };
 
   // Zonas: sólo cuentan para roles con alcance "zona"
-  const zonas = rol.alcance === 'zona' ? fd.getAll('zonas').map(String) : [];
-  const { error: eBorrar } = await supabase.from('perfil_zonas').delete().eq('perfil_id', id);
+  const zonas = rol.alcance === 'zona' ? zonasLeidas.data : [];
+  const { error: eBorrar } = await supabase.from('perfil_zonas').delete().eq('perfil_id', usuario);
   if (eBorrar) return { ok: false, error: `Rol guardado, pero no se pudieron actualizar las zonas: ${errorDe(eBorrar)}` };
   if (zonas.length) {
-    const { error: eZonas } = await supabase.from('perfil_zonas').insert(zonas.map((z) => ({ perfil_id: id, zona_id: z })));
+    const { error: eZonas } = await supabase.from('perfil_zonas').insert(zonas.map((z) => ({ perfil_id: usuario, zona_id: z })));
     if (eZonas) return { ok: false, error: `Rol guardado, pero no se pudieron guardar las zonas: ${errorDe(eZonas)}` };
   }
   revalidatePath('/panel/usuarios');
@@ -66,12 +76,15 @@ export async function actualizarUsuario(_: R | null, fd: FormData): Promise<R> {
 
 export async function guardarPermisosRol(_: R | null, fd: FormData): Promise<R> {
   await requirePermiso('usuarios.gestionar');
-  const rolId = String(fd.get('rol_id'));
+  const p = leer(z.object({ rol_id: id('Rol inválido') }), fd);
+  if (!p.ok) return p;
+  const rolId = p.data.rol_id;
   const permisos = fd.getAll('permisos').map(String).filter((p) => (TODOS_LOS_PERMISOS as string[]).includes(p));
   const supabase = await createClient();
   const { data: rol } = await supabase.from('roles').select('clave').eq('id', rolId).single();
   if (rol?.clave === 'direccion' && !permisos.includes('usuarios.gestionar')) return { ok: false, error: 'Dirección no puede perder la gestión de usuarios' };
-  await supabase.from('rol_permisos').delete().eq('rol_id', rolId);
+  const { error: eBorrar } = await supabase.from('rol_permisos').delete().eq('rol_id', rolId);
+  if (eBorrar) return { ok: false, error: errorDe(eBorrar) };
   if (permisos.length) {
     const { error } = await supabase.from('rol_permisos').insert(permisos.map((p) => ({ rol_id: rolId, permiso: p })));
     if (error) return { ok: false, error: errorDe(error) };
@@ -80,14 +93,21 @@ export async function guardarPermisosRol(_: R | null, fd: FormData): Promise<R> 
   return { ok: true, mensaje: `${permisos.length} permisos asignados` };
 }
 
+const esquemaRol = z.object({
+  nombre: texto('Nombre obligatorio', 100),
+  superficie: z.enum(['panel', 'campo', 'portal'], { error: 'Elegí dónde trabaja el rol' }),
+  alcance: z.enum(['empresa', 'zona', 'propio'], { error: 'Elegí el alcance del rol' }),
+});
+
 export async function crearRol(_: R | null, fd: FormData): Promise<R> {
   const perfil = await requirePermiso('usuarios.gestionar');
-  const nombre = String(fd.get('nombre') ?? '').trim();
-  if (!nombre) return { ok: false, error: 'Nombre obligatorio' };
+  const p = leer(esquemaRol, fd);
+  if (!p.ok) return p;
+  const { nombre, superficie, alcance } = p.data;
   const clave = nombre.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
   const supabase = await createClient();
   const { error } = await supabase.from('roles').insert({
-    empresa_id: perfil.empresa_id, clave, nombre, superficie: String(fd.get('superficie')), alcance: String(fd.get('alcance')),
+    empresa_id: perfil.empresa_id, clave, nombre, superficie, alcance,
   });
   if (error) return { ok: false, error: error.code === '23505' ? 'Ya existe un rol con ese nombre' : errorDe(error) };
   revalidatePath('/panel/usuarios');

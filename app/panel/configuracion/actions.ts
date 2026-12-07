@@ -1,30 +1,57 @@
 'use server';
 import { revalidatePath } from 'next/cache';
+import { z } from 'zod';
 import { errorDe, requirePermiso, type Resultado } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
+import { fecha, hora, id, leer, numero, texto, textoLibre } from '@/lib/validacion';
 
 type R = Resultado<unknown>;
-const NUM = ['tolerancia_min', 'jornada_normal_min', 'ventana_sin_senal_h', 'ventana_cobertura_min', 'precision_max_m', 'recargo_extra_pct', 'recargo_nocturno_pct', 'recargo_feriado_pct', 'reclamos_limite_hora'];
-const BOOL = ['exigir_geocerca', 'exigir_qr', 'permitir_fuera_geocerca', 'stock_permite_negativo'];
-const MODOS_SELFIE = ['entrada', 'todos', 'nunca'];
+const NUM = ['tolerancia_min', 'jornada_normal_min', 'ventana_sin_senal_h', 'ventana_cobertura_min', 'precision_max_m', 'recargo_extra_pct', 'recargo_nocturno_pct', 'recargo_feriado_pct', 'reclamos_limite_hora'] as const;
+const BOOL = ['exigir_geocerca', 'exigir_qr', 'permitir_fuera_geocerca', 'stock_permite_negativo'] as const;
+
+const zonaHorariaValida = (tz: string) => {
+  try {
+    new Intl.DateTimeFormat('es-AR', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const esquemaConfig = z.object({
+  ...Object.fromEntries(NUM.map((k) => [k, numero(`Valor inválido en ${k}`)])) as Record<(typeof NUM)[number], ReturnType<typeof numero>>,
+  nocturna_inicio: z.union([z.literal(''), hora('Hora de inicio nocturno inválida')]).optional().transform((v) => v || '21:00'),
+  nocturna_fin: z.union([z.literal(''), hora('Hora de fin nocturno inválida')]).optional().transform((v) => v || '06:00'),
+  periodo_liquidacion: z.enum(['semanal', 'quincenal', 'mensual']).catch('quincenal'),
+  selfie_modo: z.enum(['entrada', 'todos', 'nunca']).catch('entrada'),
+  nombre: textoLibre(200),
+  cuit: textoLibre(20),
+  direccion: textoLibre(300),
+  telefono: textoLibre(50),
+  email: textoLibre(320),
+  zona_horaria: textoLibre(64).refine((v) => !v || zonaHorariaValida(v), { error: 'Zona horaria inválida' }),
+  moneda: z.union([z.literal(''), z.string().regex(/^[A-Z]{3}$/, { error: 'Moneda inválida (código de 3 letras, ej. ARS)' })]).optional().transform((v) => v || 'ARS'),
+});
 
 export async function guardarConfiguracion(_: R | null, fd: FormData): Promise<R> {
   const perfil = await requirePermiso('configuracion.gestionar');
+  const p = leer(esquemaConfig, fd);
+  if (!p.ok) return p;
+  const d = p.data;
   const config: Record<string, unknown> = { ...perfil.empresa.config };
-  for (const k of NUM) config[k] = Number(fd.get(k) ?? 0);
+  for (const k of NUM) config[k] = d[k];
   for (const k of BOOL) config[k] = fd.get(k) === 'on';
-  config.nocturna_inicio = String(fd.get('nocturna_inicio') || '21:00');
-  config.nocturna_fin = String(fd.get('nocturna_fin') || '06:00');
-  config.periodo_liquidacion = String(fd.get('periodo_liquidacion') || 'quincenal');
-  const selfie = String(fd.get('selfie_modo') ?? 'entrada');
-  config.selfie_modo = MODOS_SELFIE.includes(selfie) ? selfie : 'entrada';
-  config.exigir_selfie = config.selfie_modo !== 'nunca'; // compatibilidad
-  if ((config.ventana_sin_senal_h as number) < 1 || (config.ventana_sin_senal_h as number) > 720) return { ok: false, error: 'Ventana sin señal: entre 1 y 720 h' };
+  config.nocturna_inicio = d.nocturna_inicio;
+  config.nocturna_fin = d.nocturna_fin;
+  config.periodo_liquidacion = d.periodo_liquidacion;
+  config.selfie_modo = d.selfie_modo;
+  config.exigir_selfie = d.selfie_modo !== 'nunca'; // compatibilidad
+  if (d.ventana_sin_senal_h < 1 || d.ventana_sin_senal_h > 720) return { ok: false, error: 'Ventana sin señal: entre 1 y 720 h' };
   const supabase = await createClient();
   const { error } = await supabase.from('empresas').update({
-    nombre: String(fd.get('nombre') ?? perfil.empresa.nombre), cuit: String(fd.get('cuit') || ''), direccion: String(fd.get('direccion') || ''),
-    telefono: String(fd.get('telefono') || ''), email: String(fd.get('email') || ''),
-    zona_horaria: String(fd.get('zona_horaria') || perfil.empresa.zona_horaria), moneda: String(fd.get('moneda') || 'ARS'), config,
+    nombre: d.nombre || perfil.empresa.nombre, cuit: d.cuit, direccion: d.direccion,
+    telefono: d.telefono, email: d.email,
+    zona_horaria: d.zona_horaria || perfil.empresa.zona_horaria, moneda: d.moneda, config,
   }).eq('id', perfil.empresa_id);
   if (error) return { ok: false, error: errorDe(error) };
   revalidatePath('/panel', 'layout');
@@ -33,19 +60,23 @@ export async function guardarConfiguracion(_: R | null, fd: FormData): Promise<R
 
 export async function agregarZona(_: R | null, fd: FormData): Promise<R> {
   const perfil = await requirePermiso('configuracion.gestionar');
-  const nombre = String(fd.get('nombre') ?? '').trim();
-  if (!nombre) return { ok: false, error: 'Nombre obligatorio' };
+  const p = leer(z.object({ nombre: texto('Nombre obligatorio', 100) }), fd);
+  if (!p.ok) return p;
   const supabase = await createClient();
-  const { error } = await supabase.from('zonas').insert({ empresa_id: perfil.empresa_id, nombre });
+  const { error } = await supabase.from('zonas').insert({ empresa_id: perfil.empresa_id, nombre: p.data.nombre });
   if (error) return { ok: false, error: errorDe(error) };
   revalidatePath('/panel/configuracion');
   return { ok: true };
 }
 
+const esquemaFeriado = z.object({ fecha: fecha('Indicá la fecha del feriado'), nombre: textoLibre(100).transform((v) => v || 'Feriado') });
+
 export async function agregarFeriado(_: R | null, fd: FormData): Promise<R> {
   const perfil = await requirePermiso('configuracion.gestionar');
+  const p = leer(esquemaFeriado, fd);
+  if (!p.ok) return p;
   const supabase = await createClient();
-  const { error } = await supabase.from('feriados').upsert({ empresa_id: perfil.empresa_id, fecha: String(fd.get('fecha')), nombre: String(fd.get('nombre') || 'Feriado') }, { onConflict: 'empresa_id,fecha' });
+  const { error } = await supabase.from('feriados').upsert({ empresa_id: perfil.empresa_id, ...p.data }, { onConflict: 'empresa_id,fecha' });
   if (error) return { ok: false, error: errorDe(error) };
   revalidatePath('/panel/configuracion');
   return { ok: true };
@@ -53,8 +84,10 @@ export async function agregarFeriado(_: R | null, fd: FormData): Promise<R> {
 
 export async function quitarFeriado(_: R | null, fd: FormData): Promise<R> {
   await requirePermiso('configuracion.gestionar');
+  const p = leer(z.object({ id: id('Feriado inválido') }), fd);
+  if (!p.ok) return p;
   const supabase = await createClient();
-  const { error } = await supabase.from('feriados').delete().eq('id', String(fd.get('id')));
+  const { error } = await supabase.from('feriados').delete().eq('id', p.data.id);
   if (error) return { ok: false, error: errorDe(error) };
   revalidatePath('/panel/configuracion');
   return { ok: true };

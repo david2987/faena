@@ -1,6 +1,6 @@
 # Jornix · Estado de implementación
 
-Última actualización: 2026-12-03.
+Última actualización: 2026-12-07.
 
 Leyenda: ✅ implementado · 🟡 implementado sin verificar contra una base real · ⏳ pendiente
 
@@ -8,7 +8,7 @@ Leyenda: ✅ implementado · 🟡 implementado sin verificar contra una base rea
 > punta a punta sobre PostgreSQL 17 (PGlite) con los esquemas `auth` y `storage` de Supabase
 > simulados, incluida la RLS con un usuario de Dirección y un supervisor con alcance de zona.
 > Falta correrlas en el proyecto Supabase real (pg_cron, Realtime y Storage reales).
-> La lógica de dominio en TypeScript sí está verificada (Vitest, 45 tests) y el build de
+> La lógica de dominio en TypeScript sí está verificada (Vitest, 80 tests) y el build de
 > Next.js compila sin errores de tipos.
 
 ## Por módulo
@@ -54,15 +54,19 @@ Leyenda: ✅ implementado · 🟡 implementado sin verificar contra una base rea
 - App: PIN de campo derivado con HMAC (`CAMPO_PIN_SECRETO`; los usuarios viejos se migran solos al
   entrar), límite de intentos de ingreso, archivos sólo foto/PDF de hasta 10 MB, enlaces de
   notificaciones sólo internos, cabeceras HTTP de seguridad, zod 4 y PostCSS actualizado.
+- Validación de entrada: todas las Server Actions validan el `FormData` con zod usando los esquemas
+  comunes de `lib/validacion.ts` (uuids, fechas, números no negativos, enums, textos con máximo).
+  El destino del redirect al crear un recorrido sólo acepta rutas internas (antes venía del formulario
+  sin filtrar).
+- Despliegue en Cloudflare configurado: `wrangler.jsonc` (worker `faena`) y `open-next.config.ts`;
+  scripts `npm run build:cf` y `npm run deploy:cf`.
 
 ## Pendiente
 
-- Ejecutar `supabase/migrations/0015_recibos.sql` en producción (recibos, permisos `recibos.*`).
-
+- ⏳ Ejecutar `supabase/migrations/0015_recibos.sql` en producción (recibos, permisos `recibos.*`).
 - ⏳ Aplicar las migraciones en el proyecto Supabase real.
 - ⏳ Pasar a pgTAP las pruebas de aislamiento entre empresas que hoy corren en PGlite.
 - ⏳ Configurar `CAMPO_PIN_SECRETO` en Cloudflare antes de desplegar.
 - ⏳ Tests end-to-end (Playwright) de los flujos de campo.
-- ⏳ Configuración de Cloudflare (`@opennextjs/cloudflare`, `wrangler.jsonc`).
 - ⏳ Hoja de ruta del dossier: avisos por WhatsApp/push, informe semanal por email,
   exportación al formato exacto del liquidador, portal con evidencias y calendario.

@@ -402,7 +402,7 @@ function AntesDespues() {
 function Seguridad() {
   const items: [typeof Building2, string, string][] = [
     [Building2, 'Multiempresa aislada', 'Cada empresa ve sólo sus datos: el aislamiento está en la base de datos, no en la pantalla.'],
-    [Users, 'Roles y permisos', '9 roles predefinidos y 37 permisos. Supervisores limitados a su zona, clientes a su portal.'],
+    [Users, 'Roles y permisos', '9 roles predefinidos y 39 permisos. Supervisores limitados a su zona, clientes a su portal.'],
     [History, 'Auditoría inmutable', 'Quién cambió qué y cuándo. Los fichajes y movimientos de stock no se editan: se corrigen con un registro nuevo.'],
     [ShieldCheck, 'Evidencia privada', 'Selfies, fotos y firmas en almacenamiento privado, con enlaces temporales de una hora.'],
   ];

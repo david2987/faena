@@ -5,13 +5,20 @@ import { legajoDeArchivo, type ContenidoRecibo } from '@/lib/domain/recibos';
 import { sha256Hex } from '@/lib/recibos';
 import { BUCKET, MAX_ARCHIVO } from '@/lib/storage';
 import { createClient } from '@/lib/supabase/server';
+import { id, leer, textoLibre } from '@/lib/validacion';
+import { z } from 'zod';
 
 type R = Resultado<unknown>;
 const ruta = (pn: string) => `/panel/prenomina/${pn}/recibos`;
 
+const conPrenomina = z.object({ prenomina_id: id('Prenómina inválida') });
+const conRecibo = conPrenomina.extend({ recibo_id: id('Recibo inválido') });
+
 export async function prepararRecibos(_: R | null, fd: FormData): Promise<R> {
   await requirePermiso('recibos.gestionar');
-  const pn = String(fd.get('prenomina_id'));
+  const p = leer(conPrenomina, fd);
+  if (!p.ok) return p;
+  const pn = p.data.prenomina_id;
   const { data, error } = await (await createClient()).rpc('preparar_recibos', { p_prenomina: pn });
   if (error) return { ok: false, error: errorDe(error) };
   revalidatePath(ruta(pn));
@@ -20,7 +27,9 @@ export async function prepararRecibos(_: R | null, fd: FormData): Promise<R> {
 
 export async function publicarRecibos(_: R | null, fd: FormData): Promise<R> {
   await requirePermiso('recibos.gestionar');
-  const pn = String(fd.get('prenomina_id'));
+  const p = leer(conPrenomina, fd);
+  if (!p.ok) return p;
+  const pn = p.data.prenomina_id;
   const { data, error } = await (await createClient()).rpc('publicar_recibos', { p_prenomina: pn });
   if (error) return { ok: false, error: errorDe(error) };
   revalidatePath(ruta(pn));
@@ -43,21 +52,25 @@ async function adjuntar(empresaId: string, reciboId: string, archivo: File) {
 
 export async function subirPdfRecibo(_: R | null, fd: FormData): Promise<R> {
   const perfil = await requirePermiso('recibos.gestionar');
+  const p = leer(conRecibo, fd);
+  if (!p.ok) return p;
   const archivo = fd.get('pdf');
   if (!(archivo instanceof File) || archivo.size === 0) return { ok: false, error: 'Elegí el PDF del recibo' };
   try {
-    await adjuntar(perfil.empresa_id, String(fd.get('recibo_id')), archivo);
+    await adjuntar(perfil.empresa_id, p.data.recibo_id, archivo);
   } catch (e) {
     return { ok: false, error: errorDe(e) };
   }
-  revalidatePath(ruta(String(fd.get('prenomina_id'))));
+  revalidatePath(ruta(p.data.prenomina_id));
   return { ok: true, mensaje: 'PDF adjuntado' };
 }
 
 /** Varios PDF a la vez: cada archivo se asocia por el legajo con que empieza su nombre. */
 export async function subirPdfsLote(_: R | null, fd: FormData): Promise<R> {
   const perfil = await requirePermiso('recibos.gestionar');
-  const pn = String(fd.get('prenomina_id'));
+  const p = leer(conPrenomina, fd);
+  if (!p.ok) return p;
+  const pn = p.data.prenomina_id;
   const archivos = fd.getAll('pdfs').filter((a): a is File => a instanceof File && a.size > 0);
   if (archivos.length === 0) return { ok: false, error: 'Elegí uno o más PDF' };
   if (archivos.length > 200) return { ok: false, error: 'Subí hasta 200 archivos por vez' };
@@ -85,16 +98,20 @@ export async function subirPdfsLote(_: R | null, fd: FormData): Promise<R> {
 
 export async function aprobarRecibo(_: R | null, fd: FormData): Promise<R> {
   await requirePermiso('recibos.gestionar');
-  const { error } = await (await createClient()).rpc('aprobar_recibo', { p_id: String(fd.get('recibo_id')), p_respuesta: String(fd.get('respuesta') ?? '') });
+  const p = leer(conRecibo.extend({ respuesta: textoLibre(2000) }), fd);
+  if (!p.ok) return p;
+  const { error } = await (await createClient()).rpc('aprobar_recibo', { p_id: p.data.recibo_id, p_respuesta: p.data.respuesta });
   if (error) return { ok: false, error: errorDe(error) };
-  revalidatePath(ruta(String(fd.get('prenomina_id'))));
+  revalidatePath(ruta(p.data.prenomina_id));
   return { ok: true, mensaje: 'Recibo aprobado' };
 }
 
 export async function reemitirRecibo(_: R | null, fd: FormData): Promise<R> {
   await requirePermiso('recibos.gestionar');
-  const { error } = await (await createClient()).rpc('reemitir_recibo', { p_id: String(fd.get('recibo_id')), p_motivo: String(fd.get('motivo') ?? '') });
+  const p = leer(conRecibo.extend({ motivo: textoLibre(1000) }), fd);
+  if (!p.ok) return p;
+  const { error } = await (await createClient()).rpc('reemitir_recibo', { p_id: p.data.recibo_id, p_motivo: p.data.motivo });
   if (error) return { ok: false, error: errorDe(error) };
-  revalidatePath(ruta(String(fd.get('prenomina_id'))));
+  revalidatePath(ruta(p.data.prenomina_id));
   return { ok: true, mensaje: 'Se creó una versión nueva: adjuntá el PDF corregido y publicala' };
 }

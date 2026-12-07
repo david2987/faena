@@ -21,7 +21,7 @@ export default async function Usuarios({ searchParams }: { searchParams: Promise
   const porModulo = permisosPorModulo();
   return (
     <div>
-      <Encabezado titulo="Usuarios, roles y alcance" descripcion="37 permisos en 13 módulos, asignables por rol sin tocar código." />
+      <Encabezado titulo="Usuarios, roles y alcance" descripcion="39 permisos en 13 módulos, asignables por rol sin tocar código." />
       <Pestanas activa={vista} items={[{ clave: 'usuarios', label: 'Usuarios', href: '/panel/usuarios' }, { clave: 'roles', label: 'Roles y permisos', href: '/panel/usuarios?vista=roles' }]} />
       {vista === 'usuarios' ? (
         <div className="grid gap-4 lg:grid-cols-3">
