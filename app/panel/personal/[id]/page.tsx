@@ -60,7 +60,11 @@ export default async function FichaEmpleado({ params }: { params: Promise<{ id: 
         <div className="card">
           <h2 className="mb-1">Acceso a la app de campo</h2>
           {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-          <p className="muted mb-3">{acceso ? `Activo · celular ${acceso.telefono ?? '—'} · rol ${(acceso.roles as any)?.nombre}` : 'Sin acceso todavía.'}</p>
+          <p className="muted mb-1">{acceso ? `Activo · celular ${acceso.telefono ?? '—'} · rol ${(acceso.roles as any)?.nombre}` : 'Sin acceso todavía.'}</p>
+          <p className="muted mb-3 text-xs">
+            Para entrar: código de empresa <strong className="font-mono">{perfil.empresa.codigo}</strong>, celular y PIN en{' '}
+            <span className="font-mono">{`${process.env.NEXT_PUBLIC_APP_URL ?? ''}/campo/login?empresa=${perfil.empresa.codigo}`}</span>
+          </p>
           {gestiona && (
             <FormAccion accion={darAccesoCampo} className="grid grid-cols-3 gap-3" boton={acceso ? 'Actualizar celular / PIN' : 'Dar acceso'}>
               <input type="hidden" name="empleado_id" value={id} />

@@ -129,7 +129,7 @@ export async function darAccesoCampo(_: R | null, fd: FormData): Promise<R> {
     console.error('Acceso de campo falló:', e);
     return { ok: false, error: errorDe(e) };
   }
-  const email = emailDeCelular(celular);
+  const email = emailDeCelular(celular, perfil.empresa.codigo);
   const nombre = `${emp.nombre} ${emp.apellido}`;
   const enUso = 'Ese celular ya lo usa otra persona';
   const { data: existente, error: eBuscar } = await admin
@@ -152,5 +152,11 @@ export async function darAccesoCampo(_: R | null, fd: FormData): Promise<R> {
   }
   await supabase.from('empleados').update({ telefono: celular }).eq('id', empleadoId);
   revalidatePath(`/panel/personal/${empleadoId}`);
-  return { ok: true, mensaje: existente ? 'Acceso actualizado: el nuevo PIN ya funciona' : 'Acceso a la app de campo listo' };
+  const codigo = perfil.empresa.codigo;
+  return {
+    ok: true,
+    mensaje: existente
+      ? `Acceso actualizado. Para entrar: código de empresa ${codigo}, celular y el PIN nuevo`
+      : `Acceso listo. Para entrar: código de empresa ${codigo}, celular y PIN`,
+  };
 }

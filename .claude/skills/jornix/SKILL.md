@@ -19,10 +19,11 @@ y zona. Nunca confiar en el cliente.
 
 | Superficie | Ruta | Login | Roles |
 |---|---|---|---|
-| App de campo (PWA, offline) | `/campo` | celular + PIN 6 dígitos (`{celular}@campo.jornix.app` / PIN) | supervisor, encargado, operario |
+| App de campo (PWA, offline) | `/campo` | código de empresa + celular + PIN 6 dígitos (`{celular}.{codigo}@campo.jornix.app`) | supervisor, encargado, operario |
 | Panel de oficina | `/panel` | email + contraseña | direccion, operaciones, administracion, deposito, comercial |
 | Portal de cliente | `/portal` | email | cliente (sólo sus reclamos) |
 | Reclamos públicos por QR | `/r/[token]` | ninguno | público; rate limit por sitio |
+| Backoffice de la plataforma | `/admin` | email + contraseña | `plataforma_admins` (no pertenecen a ninguna empresa) |
 
 ## 2. Panel: 22 secciones en 6 áreas
 
@@ -202,14 +203,34 @@ alcance propio); `cliente` (portal). Cada rol tiene `superficie` (panel|campo|po
 - Reporte nuevo: agregarlo a `REPORTES` con permisos que coincidan con los que dan LECTURA por
   RLS a sus tablas (si no, se ve vacío), agregar su ejecutor y su ícono, y ajustar el test.
 
+## 6c. Multi-empresa (0016)
+
+- Modelo: una sola base para todas las empresas; aislamiento por `empresa_id` + RLS.
+- `empresas.activa = false` (suspendida) → `auth_empresa_id()`, `tiene_permiso()` y demás helpers
+  devuelven null/false: la empresa no ve ni escribe nada. `getPerfil()` devuelve null y el login
+  muestra el motivo (`estado_mi_empresa()`). La empresa NO puede cambiar `activa`, `codigo` ni la
+  suspensión (trigger `proteger_empresa`); sólo `plataforma_cambiar_estado()`.
+- `empresas.codigo` (3–10 letras/números, único, se genera del nombre): identifica la empresa en
+  el login de campo. Email de campo: `emailDeCelular(celular, codigo)` de `lib/domain/campo.ts`.
+  Los usuarios con el formato viejo (`{celular}@…`) se migran solos al entrar con el código.
+  El código se recuerda en la cookie `jx_empresa` y se puede pasar en `/campo/login?empresa=X`.
+- Backoffice `/admin` (`lib/plataforma.ts`, `requireAdminPlataforma()`): lista empresas con uso
+  (`plataforma_empresas()`), alta de empresa (service role: crea el usuario de Auth +
+  `crear_empresa(..., p_codigo)`) y suspensión. Alta de admins: `npm run plataforma:admin`.
+- Tests de aislamiento: `supabase/tests/aislamiento.test.ts` corre TODAS las migraciones + seed en
+  PGlite (`supabase/tests/entorno.ts` simula `auth`/`storage`) y verifica, para cada tabla con
+  `empresa_id`, que otra empresa no lea/edite/borre. Tabla nueva → queda cubierta sola; correr
+  `npm test` después de cada migración.
+
 ## 7. Comandos
 
 ```
 npm run dev        # http://localhost:3000
-npm test           # vitest (lib/domain)
+npm test           # vitest (lib/domain + supabase/tests en PGlite)
 npm run typecheck
 npm run build
-npm run bootstrap -- --empresa "X" --email a@b.com --password "..."
+npm run bootstrap -- --empresa "X" --email a@b.com --password "..." [--codigo X]
+npm run plataforma:admin -- --email soporte@x.com --password "..."
 ```
 
 Entorno: `.env.local` con `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,

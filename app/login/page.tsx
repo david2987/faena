@@ -2,13 +2,15 @@ import { Smartphone } from 'lucide-react';
 import Link from 'next/link';
 import { FormAccion } from '@/components/FormAccion';
 import { PantallaIngreso } from '@/components/PantallaIngreso';
+import { Aviso } from '@/components/ui';
 import { ingresarEmail } from './actions';
 
 export const metadata = { title: 'Ingresar' };
 
-export default async function Login({ searchParams }: { searchParams: Promise<{ next?: string; portal?: string }> }) {
+export default async function Login({ searchParams }: { searchParams: Promise<{ next?: string; portal?: string; suspendida?: string }> }) {
   const sp = await searchParams;
   const portal = !!sp.portal;
+  const suspendida = !!sp.suspendida;
   return (
     <PantallaIngreso
       titulo={portal ? 'Portal de clientes' : 'Bienvenido de nuevo'}
@@ -23,6 +25,7 @@ export default async function Login({ searchParams }: { searchParams: Promise<{ 
         </Link>
       }
     >
+      {suspendida && <div className="mb-5"><Aviso tono="error">La cuenta de tu empresa está suspendida. Comunicate con la administración de tu empresa.</Aviso></div>}
       <FormAccion accion={ingresarEmail} boton="Ingresar" botonClase="btn-primario w-full py-2.5" className="space-y-5">
         <input type="hidden" name="next" value={sp.next ?? ''} />
         <div><label htmlFor="email">Email</label><input id="email" name="email" type="email" required autoComplete="username" placeholder="nombre@empresa.com" className="input py-2.5" /></div>

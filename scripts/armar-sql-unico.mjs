@@ -16,7 +16,10 @@ const dirMig = join(raiz, 'supabase/migrations');
 const migraciones = readdirSync(dirMig).filter((f) => /^\d+_.*\.sql$/.test(f)).sort();
 
 // Seed sin su propio begin/commit (va dentro de la transacción general) y condicionado a jornix.cargar_demo
-const seed = readFileSync(join(raiz, 'supabase/seed.sql'), 'utf8')
+// Los .sql pueden venir con CRLF (checkout en Windows): se normalizan para que las regex coincidan
+const leerSql = (ruta) => readFileSync(ruta, 'utf8').replace(/\r\n/g, '\n');
+
+const seed = leerSql(join(raiz, 'supabase/seed.sql'))
   .replace(/^begin;\s*$/m, '')
   .replace(/^commit;\s*$/m, '')
   .replace(
@@ -99,7 +102,7 @@ set local jornix.admin_email    = 'admin@miempresa.com';
 set local jornix.admin_password = 'CAMBIAR-ESTA-CLAVE';
 set local jornix.cargar_demo    = 'si';   -- 'si' carga datos de demostración; 'no' deja la empresa vacía
 `,
-  ...migraciones.map((f) => `\n-- #####################################################################\n-- ${f}\n-- #####################################################################\n${readFileSync(join(dirMig, f), 'utf8')}`),
+  ...migraciones.map((f) => `\n-- #####################################################################\n-- ${f}\n-- #####################################################################\n${leerSql(join(dirMig, f))}`),
   bootstrap,
   `\n-- #####################################################################\n-- seed.sql (datos de demostración)\n-- #####################################################################\n${seed}`,
   '\ncommit;\n',

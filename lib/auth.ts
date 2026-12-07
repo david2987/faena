@@ -36,12 +36,13 @@ export interface Perfil {
   cliente_id: string | null;
   rol: { id: string; clave: string; nombre: string; superficie: Superficie; alcance: Alcance };
   permisos: Set<string>;
-  empresa: { id: string; nombre: string; zona_horaria: string; moneda: string; config: ConfigEmpresa };
+  empresa: { id: string; nombre: string; codigo: string; zona_horaria: string; moneda: string; config: ConfigEmpresa };
 }
 
-/** Dominio sintético para el login de campo con celular + PIN. */
-export const DOMINIO_CAMPO = 'campo.jornix.app';
-export const emailDeCelular = (celular: string) => `${celular.replace(/\D/g, '')}@${DOMINIO_CAMPO}`;
+export { celularDeEmail, DOMINIO_CAMPO, emailDeCelular } from './domain/campo';
+
+/** Cookie que recuerda el código de empresa en el celular (no es secreto). */
+export const COOKIE_EMPRESA = 'jx_empresa';
 
 export const getPerfil = cache(async (): Promise<Perfil | null> => {
   const supabase = await createClient();
@@ -53,7 +54,7 @@ export const getPerfil = cache(async (): Promise<Perfil | null> => {
   const { data: p } = await supabase
     .from('perfiles')
     .select(
-      'id, nombre, email, empresa_id, empleado_id, cliente_id, activo, roles(id, clave, nombre, superficie, alcance, rol_permisos(permiso)), empresas(id, nombre, zona_horaria, moneda, config)',
+      'id, nombre, email, empresa_id, empleado_id, cliente_id, activo, roles(id, clave, nombre, superficie, alcance, rol_permisos(permiso)), empresas(id, nombre, codigo, zona_horaria, moneda, config)',
     )
     .eq('id', user.id)
     .maybeSingle();
@@ -63,6 +64,7 @@ export const getPerfil = cache(async (): Promise<Perfil | null> => {
   const rol = p.roles as any;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const empresa = p.empresas as any;
+  if (!empresa) return null; // empresa suspendida: la RLS no la deja leer
   return {
     id: p.id,
     nombre: p.nombre,
@@ -78,7 +80,10 @@ export const getPerfil = cache(async (): Promise<Perfil | null> => {
 
 export async function requirePerfil(superficie?: Superficie): Promise<Perfil> {
   const perfil = await getPerfil();
-  if (!perfil) redirect(superficie === 'campo' ? '/campo/login' : '/login');
+  if (!perfil) {
+    const destino = superficie === 'campo' ? '/campo/login' : '/login';
+    redirect((await empresaSuspendida()) ? `${destino}?suspendida=1` : destino);
+  }
   if (superficie && perfil.rol.superficie !== superficie && perfil.rol.clave !== 'direccion') {
     redirect(destinoPorSuperficie(perfil.rol.superficie));
   }
@@ -90,6 +95,14 @@ export async function requirePermiso(...permisos: Permiso[]): Promise<Perfil> {
   const perfil = await requirePerfil();
   if (!permisos.some((p) => perfil.permisos.has(p))) redirect('/panel?denegado=1');
   return perfil;
+}
+
+/** Por qué un usuario con sesión no tiene acceso (empresa suspendida), o null. */
+export async function empresaSuspendida(): Promise<{ nombre: string; motivo: string | null } | null> {
+  const supabase = await createClient();
+  const { data } = await supabase.rpc('estado_mi_empresa');
+  const e = (data as { nombre: string; activa: boolean; motivo: string | null }[] | null)?.[0];
+  return e && !e.activa ? { nombre: e.nombre, motivo: e.motivo } : null;
 }
 
 export function destinoPorSuperficie(s: Superficie): string {

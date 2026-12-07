@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "bootstrap": "node scripts/bootstrap.mjs",
+    "plataforma:admin": "node scripts/plataforma-admin.mjs",
     "sql:unico": "node scripts/armar-sql-unico.mjs",
     "build:cf": "opennextjs-cloudflare build",
     "deploy:cf": "opennextjs-cloudflare deploy"
@@ -31,6 +32,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.2",
     "@opennextjs/cloudflare": "^1.20.19",
     "@tailwindcss/postcss": "^4.1.0",
     "@types/node": "^22.0.0",

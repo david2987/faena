@@ -2,7 +2,7 @@ import 'server-only';
 import { createHash } from 'node:crypto';
 import { createClient as clienteSinSesion } from '@supabase/supabase-js';
 import { claveCampo } from './acceso';
-import { DOMINIO_CAMPO } from './auth';
+import { celularDeEmail, DOMINIO_CAMPO } from './auth';
 import { BUCKET } from './storage';
 import { createAdminClient } from './supabase/admin';
 import { createClient } from './supabase/server';
@@ -37,7 +37,7 @@ export async function pinCorrecto(pin: string): Promise<boolean> {
   const { data } = await (await createClient()).auth.getUser();
   const email = data.user?.email ?? '';
   if (!email.endsWith(`@${DOMINIO_CAMPO}`)) return false;
-  const celular = email.split('@')[0];
+  const celular = celularDeEmail(email);
   const sb = clienteSinSesion(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, {
     auth: { persistSession: false, autoRefreshToken: false },
   });

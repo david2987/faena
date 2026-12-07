@@ -28,6 +28,11 @@ export default async function Configuracion() {
         <div className="card grid gap-3 md:grid-cols-4">
           <h2 className="md:col-span-4">Empresa</h2>
           <div className="md:col-span-2"><label>Nombre</label><input name="nombre" defaultValue={e?.nombre} className="input" /></div>
+          <div>
+            <label>Código de empresa</label>
+            <input value={perfil.empresa.codigo} readOnly className="input bg-zinc-50 font-mono dark:bg-white/5" />
+            <p className="muted mt-1 text-xs">Lo usa el personal de campo para ingresar. Para cambiarlo, escribinos.</p>
+          </div>
           <div><label>CUIT</label><input name="cuit" defaultValue={e?.cuit ?? ''} className="input" /></div>
           <div><label>Teléfono</label><input name="telefono" defaultValue={e?.telefono ?? ''} className="input" /></div>
           <div className="md:col-span-2"><label>Dirección (membrete)</label><input name="direccion" defaultValue={e?.direccion ?? ''} className="input" /></div>

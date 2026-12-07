@@ -8,7 +8,7 @@ Leyenda: ✅ implementado · 🟡 implementado sin verificar contra una base rea
 > punta a punta sobre PostgreSQL 17 (PGlite) con los esquemas `auth` y `storage` de Supabase
 > simulados, incluida la RLS con un usuario de Dirección y un supervisor con alcance de zona.
 > Falta correrlas en el proyecto Supabase real (pg_cron, Realtime y Storage reales).
-> La lógica de dominio en TypeScript sí está verificada (Vitest, 80 tests) y el build de
+> La lógica de dominio en TypeScript sí está verificada (Vitest, 100 tests, incluidos los de aislamiento entre empresas sobre PGlite) y el build de
 > Next.js compila sin errores de tipos.
 
 ## Por módulo
@@ -61,11 +61,31 @@ Leyenda: ✅ implementado · 🟡 implementado sin verificar contra una base rea
 - Despliegue en Cloudflare configurado: `wrangler.jsonc` (worker `faena`) y `open-next.config.ts`;
   scripts `npm run build:cf` y `npm run deploy:cf`.
 
+- `0016_multiempresa.sql` (fase 1 para vender a varias empresas):
+  - Suspensión: una empresa con `activa = false` queda sin acceso (los helpers de seguridad la
+    ignoran) y no puede reactivarse ni cambiar su código sola. El login explica el motivo.
+  - Código de empresa (ej. `LIMSUR`) en el login de campo: el mismo celular puede trabajar para
+    dos empresas. Los usuarios de campo existentes se migran solos la primera vez que entran
+    con el código.
+  - Backoffice `/admin` para la administración de la plataforma: alta de empresas, suspensión y
+    uso por empresa. Alta de administradores con `npm run plataforma:admin`.
+  - La auditoría de cambios en `empresas` ahora queda asociada a la empresa (antes quedaba sin
+    empresa y no aparecía en su Auditoría).
+- Tests de aislamiento automáticos (`supabase/tests/`): todas las migraciones y el seed en PGlite,
+  dos empresas con datos de demo; verifican lectura, edición y borrado cruzado en cada tabla con
+  `empresa_id`, inserciones y funciones sobre otra empresa, archivos, suspensión y backoffice.
+- `npm run sql:unico` funcionaba mal en Windows (finales de línea CRLF): corregido.
+
 ## Pendiente
 
-- ⏳ Ejecutar `supabase/migrations/0015_recibos.sql` en producción (recibos, permisos `recibos.*`).
+- ⏳ Ejecutar `0015_recibos.sql` y `0016_multiempresa.sql` en producción **antes** de desplegar
+  esta versión de la app (la app ya lee `empresas.codigo`).
+- ⏳ Crear el primer administrador de la plataforma (`npm run plataforma:admin`) y avisar a cada
+  empresa su código de campo (se ve en Configuración y en la ficha de cada empleado).
 - ⏳ Aplicar las migraciones en el proyecto Supabase real.
-- ⏳ Pasar a pgTAP las pruebas de aislamiento entre empresas que hoy corren en PGlite.
+- ⏳ Correr los tests de `supabase/tests/` también contra el Supabase real (pg_cron, Storage, Realtime).
+- ⏳ Multi-empresa fase 2: planes y límites, cobro, alta guiada, subdominio y logo por empresa.
+- ⏳ Ingreso de soporte a una empresa (impersonación con auditoría) desde `/admin`.
 - ⏳ Configurar `CAMPO_PIN_SECRETO` en Cloudflare antes de desplegar.
 - ⏳ Tests end-to-end (Playwright) de los flujos de campo.
 - ⏳ Hoja de ruta del dossier: avisos por WhatsApp/push, informe semanal por email,

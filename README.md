@@ -563,6 +563,11 @@ Todas las tablas de negocio tienen `empresa_id` y RLS. Migraciones en `supabase/
    ```bash
    npm run bootstrap -- --empresa "Mi Empresa" --email admin@miempresa.com --password "********"
    ```
+   Para administrar varias empresas clientes, crear además un usuario del backoffice y dar de
+   alta las siguientes empresas desde `/admin`:
+   ```bash
+   npm run plataforma:admin -- --email soporte@miempresa.com --password "********"
+   ```
 8. Opcional — datos de demostración: pegar `supabase/seed.sql` en el **SQL Editor** y
    ejecutarlo. Carga en la empresa creada en el paso anterior 4 clientes, 6 sitios,
    13 empleados, dos semanas de turnos y fichajes, faltas, licencias, stock, pedidos,
@@ -586,6 +591,7 @@ Todas las tablas de negocio tienen `empresa_id` y RLS. Migraciones en `supabase/
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run lint` | ESLint |
 | `npm run bootstrap` | Crea empresa + usuario Dirección con la service role key |
+| `npm run plataforma:admin` | Da acceso al backoffice `/admin` (alta y suspensión de empresas) |
 | `npm run sql:unico` | Regenera `supabase/instalar_todo.sql` (migraciones + alta + demo en un solo script) |
 
 ## 17. Tests
@@ -594,9 +600,11 @@ Todas las tablas de negocio tienen `empresa_id` y RLS. Migraciones en `supabase/
   planificadas, extras, nocturnas cruzando medianoche, feriados, retardo con tolerancia,
   salida anticipada, jornada incompleta), geocerca (Haversine y polígono), zonas horarias
   por sitio, prenómina (hora / jornal / mensual, descuentos, bonos) y cotizador.
-- Tests de integración SQL (pgTAP) de RLS y reglas — aislamiento entre empresas,
-  inmutabilidad de fichajes, congelamiento de prenómina, stock no negativo — están
-  pendientes (ver `docs/ESTADO.md`).
+- `supabase/tests/*.test.ts` — integración SQL sobre PGlite (Postgres en memoria con `auth` y
+  `storage` de Supabase simulados): aplican todas las migraciones y el seed en dos empresas y
+  verifican el aislamiento en cada tabla con `empresa_id`, la suspensión de empresas y el
+  backoffice. Inmutabilidad de fichajes, congelamiento de prenómina y stock no negativo
+  todavía no tienen tests automáticos.
 
 ## 18. Despliegue
 

@@ -1,7 +1,8 @@
 'use server';
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { accesoBloqueado, claveCampo, ipCliente, limpiarFallos, MENSAJE_BLOQUEO, registrarFallo } from '@/lib/acceso';
-import { destinoPorSuperficie, emailDeCelular, getPerfil, type Resultado } from '@/lib/auth';
+import { COOKIE_EMPRESA, destinoPorSuperficie, emailDeCelular, empresaSuspendida, getPerfil, type Resultado } from '@/lib/auth';
 import { esRutaInterna } from '@/lib/formato';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
@@ -19,7 +20,16 @@ const esquemaCampo = z.object({
     .transform((v) => v.replace(/\D/g, ''))
     .pipe(z.string().min(8, { error: 'Ingresá tu celular con código de área' }).max(20, { error: 'Ingresá tu celular con código de área' })),
   pin: z.string({ error: 'El PIN tiene 6 dígitos' }).regex(/^\d{6}$/, { error: 'El PIN tiene 6 dígitos' }),
+  empresa: z
+    .string({ error: 'Ingresá el código de tu empresa' })
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z0-9]{3,10}$/, { error: 'El código de empresa tiene entre 3 y 10 letras o números' }),
 });
+
+function mensajeSuspendida(e: { nombre: string; motivo: string | null }) {
+  return `La cuenta de ${e.nombre} está suspendida${e.motivo ? ` (${e.motivo})` : ''}. Comunicate con la administración de tu empresa.`;
+}
 
 export async function ingresarEmail(_: Resultado<unknown> | null, fd: FormData): Promise<Resultado<unknown>> {
   const p = leer(esquemaEmail, fd);
@@ -37,8 +47,15 @@ export async function ingresarEmail(_: Resultado<unknown> | null, fd: FormData):
   await limpiarFallos(claveMail);
   const perfil = await getPerfil();
   if (!perfil) {
+    // Administración de la plataforma: no pertenece a ninguna empresa
+    const { data: esAdmin } = await supabase.rpc('es_plataforma_admin');
+    if (esAdmin) {
+      const next = destinoSeguro(fd.get('next'));
+      redirect(next?.startsWith('/admin') ? next : '/admin');
+    }
+    const suspendida = await empresaSuspendida();
     await supabase.auth.signOut();
-    return { ok: false, error: 'El usuario no tiene acceso activo a ninguna empresa' };
+    return { ok: false, error: suspendida ? mensajeSuspendida(suspendida) : 'El usuario no tiene acceso activo a ninguna empresa' };
   }
   redirect(destinoSeguro(fd.get('next')) ?? destinoPorSuperficie(perfil.rol.superficie));
 }
@@ -46,28 +63,57 @@ export async function ingresarEmail(_: Resultado<unknown> | null, fd: FormData):
 export async function ingresarCampo(_: Resultado<unknown> | null, fd: FormData): Promise<Resultado<unknown>> {
   const p = leer(esquemaCampo, fd);
   if (!p.ok) return p;
-  const { celular, pin } = p.data;
+  const { celular, pin, empresa } = p.data;
   const ip = await ipCliente();
-  const claveCel = `cel:${celular}`;
+  const claveCel = `cel:${empresa}:${celular}`;
   if (await accesoBloqueado([{ clave: claveCel, max: 5 }, { clave: `ip:${ip}`, max: 30 }])) return { ok: false, error: MENSAJE_BLOQUEO };
 
   const supabase = await createClient();
-  const email = emailDeCelular(celular);
-  let { error } = await supabase.auth.signInWithPassword({ email, password: claveCampo(celular, pin) });
-  if (error) {
-    // Usuarios dados de alta antes del endurecimiento: su contraseña era el PIN. Si entra, se migra.
-    const viejo = await supabase.auth.signInWithPassword({ email, password: pin });
-    if (!viejo.error && viejo.data.user) {
-      await createAdminClient().auth.admin.updateUserById(viejo.data.user.id, { password: claveCampo(celular, pin) });
-      error = null;
-    }
-  }
+  const clave = claveCampo(celular, pin);
+  const email = emailDeCelular(celular, empresa);
+  const nuevo = await supabase.auth.signInWithPassword({ email, password: clave });
+  let error: Error | null = nuevo.error;
+  if (error) error = await ingresarFormatoAnterior(celular, pin, empresa);
   if (error) {
     await registrarFallo([claveCel, `ip:${ip}`]);
-    return { ok: false, error: 'Celular o PIN incorrectos' };
+    return { ok: false, error: 'Código de empresa, celular o PIN incorrectos' };
   }
   await limpiarFallos(claveCel);
+
+  if (!(await getPerfil())) {
+    const suspendida = await empresaSuspendida();
+    await supabase.auth.signOut();
+    return { ok: false, error: suspendida ? mensajeSuspendida(suspendida) : 'Tu usuario no tiene acceso activo' };
+  }
+  (await cookies()).set(COOKIE_EMPRESA, empresa, { path: '/', maxAge: 60 * 60 * 24 * 365, sameSite: 'lax', secure: true });
   redirect(destinoSeguro(fd.get('next')) ?? '/campo');
+}
+
+/**
+ * Usuarios de campo creados antes del código de empresa (`{celular}@campo…`, y los más viejos
+ * con el PIN como contraseña). Si el código coincide con su empresa, entran y se migran al
+ * formato nuevo; si no coincide, se cierra la sesión. Devuelve el error o null si entró.
+ */
+async function ingresarFormatoAnterior(celular: string, pin: string, empresa: string): Promise<Error | null> {
+  const supabase = await createClient();
+  const email = emailDeCelular(celular);
+  const clave = claveCampo(celular, pin);
+  let r = await supabase.auth.signInWithPassword({ email, password: clave });
+  if (r.error) r = await supabase.auth.signInWithPassword({ email, password: pin });
+  if (r.error || !r.data.user) return r.error ?? new Error('Sin usuario');
+
+  const admin = createAdminClient();
+  const { data: perfil } = await admin.from('perfiles').select('empresas(codigo)').eq('id', r.data.user.id).maybeSingle();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  if ((perfil?.empresas as any)?.codigo !== empresa) {
+    await supabase.auth.signOut();
+    return new Error('El código de empresa no corresponde');
+  }
+  const { error } = await admin.auth.admin.updateUserById(r.data.user.id, {
+    email: emailDeCelular(celular, empresa), password: clave, email_confirm: true,
+  });
+  if (error) console.error('No se pudo migrar el usuario de campo al formato con código:', error.message);
+  return null;
 }
 
 /** Sólo rutas internas: evita redirigir a otro sitio con next=//x o next=/\x. */
