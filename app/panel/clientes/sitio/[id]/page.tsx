@@ -1,3 +1,4 @@
+import { LogoEmpresa } from '@/components/Logo';
 import { notFound } from 'next/navigation';
 import QRCode from 'qrcode';
 import { FormAccion } from '@/components/FormAccion';
@@ -34,6 +35,7 @@ export default async function Sitio({ params }: { params: Promise<{ id: string }
         <div className="card text-center">
           <h2 className="no-print mb-2 text-left">QR del sitio: fichaje y reclamos</h2>
           <div className="print-area mx-auto max-w-xs">
+            <LogoEmpresa path={perfil.empresa.logo_path} nombre={perfil.empresa.nombre} className="mx-auto mb-1 h-10 max-w-40 object-center" />
             <div className="text-lg font-semibold">{perfil.empresa.nombre}</div>
             <div className="text-sm">¿Algo no está bien en <strong>{s.nombre}</strong>?</div>
             <img src={qr} alt="QR" className="mx-auto my-3 w-56" />

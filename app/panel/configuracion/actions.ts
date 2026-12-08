@@ -3,6 +3,7 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { errorDe, requirePermiso, type Resultado } from '@/lib/auth';
 import { createClient } from '@/lib/supabase/server';
+import { extensionPermitida } from '@/lib/storage';
 import { fecha, hora, id, leer, numero, texto, textoLibre } from '@/lib/validacion';
 
 type R = Resultado<unknown>;
@@ -100,5 +101,50 @@ export async function quitarFeriado(_: R | null, fd: FormData): Promise<R> {
   const { error } = await supabase.from('feriados').delete().eq('id', p.data.id);
   if (error) return { ok: false, error: errorDe(error) };
   revalidatePath('/panel/configuracion');
+  return { ok: true };
+}
+
+const MAX_LOGO = 1024 * 1024;
+
+/** Sube el logo al bucket público `logos/{empresa_id}/…` y reemplaza el anterior. */
+export async function subirLogo(_: R | null, fd: FormData): Promise<R> {
+  const perfil = await requirePermiso('configuracion.gestionar');
+  const archivo = fd.get('logo');
+  if (!(archivo instanceof File) || archivo.size === 0) return { ok: false, error: 'Elegí una imagen' };
+  const ext = extensionPermitida(archivo.type, true);
+  if (!ext || !['png', 'jpg', 'webp'].includes(ext)) return { ok: false, error: 'El logo tiene que ser PNG, JPG o WEBP' };
+  if (archivo.size > MAX_LOGO) return { ok: false, error: 'El logo supera 1 MB' };
+  const path = `${perfil.empresa_id}/logo-${Date.now()}.${ext}`;
+  const supabase = await createClient();
+  const { error: eu } = await supabase.storage.from('logos').upload(path, archivo, { contentType: archivo.type, cacheControl: '31536000' });
+  if (eu) return { ok: false, error: errorDe(eu) };
+  const { error } = await supabase.from('empresas').update({ logo_path: path }).eq('id', perfil.empresa_id);
+  if (error) {
+    await supabase.storage.from('logos').remove([path]);
+    return { ok: false, error: errorDe(error) };
+  }
+  if (perfil.empresa.logo_path && perfil.empresa.logo_path !== path) await supabase.storage.from('logos').remove([perfil.empresa.logo_path]);
+  revalidatePath('/panel', 'layout');
+  return { ok: true, mensaje: 'Logo actualizado' };
+}
+
+export async function quitarLogo(_: R | null, _fd?: FormData): Promise<R> {
+  const perfil = await requirePermiso('configuracion.gestionar');
+  const supabase = await createClient();
+  const { error } = await supabase.from('empresas').update({ logo_path: null }).eq('id', perfil.empresa_id);
+  if (error) return { ok: false, error: errorDe(error) };
+  if (perfil.empresa.logo_path) await supabase.storage.from('logos').remove([perfil.empresa.logo_path]);
+  revalidatePath('/panel', 'layout');
+  return { ok: true, mensaje: 'Logo quitado' };
+}
+
+/** Oculta (o vuelve a mostrar) la tarjeta de primeros pasos del panel. */
+export async function ocultarPrimerosPasos(_: R | null, fd: FormData): Promise<R> {
+  const perfil = await requirePermiso('configuracion.gestionar');
+  const config = { ...perfil.empresa.config, onboarding_oculto: fd.get('mostrar') !== '1' };
+  const supabase = await createClient();
+  const { error } = await supabase.from('empresas').update({ config }).eq('id', perfil.empresa_id);
+  if (error) return { ok: false, error: errorDe(error) };
+  revalidatePath('/panel', 'layout');
   return { ok: true };
 }

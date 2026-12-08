@@ -1,3 +1,4 @@
+import { LogoEmpresa } from '@/components/Logo';
 import { notFound } from 'next/navigation';
 import { Firma } from '@/components/Firma';
 import { FormAccion } from '@/components/FormAccion';
@@ -31,7 +32,7 @@ export async function DetalleRecorrido({ id, perfil, ruta }: { id: string; perfi
       <div className="no-print flex justify-end"><Imprimir etiqueta="Informe PDF" /></div>
       <div className="card space-y-4 p-6">
         <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-4">
-          <div><div className="text-xl font-bold">{perfil.empresa.nombre}</div><div className="muted">Informe de recorrido de supervisión N° {r.numero}</div></div>
+          <div><LogoEmpresa path={perfil.empresa.logo_path} nombre={perfil.empresa.nombre} className="mb-2 h-12 max-w-48" /><div className="text-xl font-bold">{perfil.empresa.nombre}</div><div className="muted">Informe de recorrido de supervisión N° {r.numero}</div></div>
           <div className="text-right">
             <div className="text-3xl font-semibold tabular-nums text-marca-600">{pct == null ? '—' : `${pct}%`}</div>
             <div className="muted text-xs">cumplimiento</div><Estado valor={r.estado} />

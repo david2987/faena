@@ -568,6 +568,14 @@ Todas las tablas de negocio tienen `empresa_id` y RLS. Migraciones en `supabase/
    ```bash
    npm run plataforma:admin -- --email soporte@miempresa.com --password "********"
    ```
+   Desde `/admin` cada empresa nueva elige plan (por defecto **Prueba**, 14 días). Los planes,
+   sus límites y precios se editan en `/admin/planes`; los pagos se registran en la ficha de
+   cada empresa y extienden su vencimiento. Una tarea diaria (pg_cron) avisa 7, 3 y 1 día antes
+   y suspende pasada la gracia del plan; registrar el pago la reactiva.
+   Subdominio por empresa (opcional): con `NEXT_PUBLIC_DOMINIO_BASE=jornix.app` y un registro DNS
+   comodín `*.jornix.app` hacia la app (en Cloudflare: registro proxied + ruta del Worker
+   `*.jornix.app/*`), `limsur.jornix.app` muestra el login con el nombre y logo de la empresa y
+   precarga el código de campo.
 8. Opcional — datos de demostración: pegar `supabase/seed.sql` en el **SQL Editor** y
    ejecutarlo. Carga en la empresa creada en el paso anterior 4 clientes, 6 sitios,
    13 empleados, dos semanas de turnos y fichajes, faltas, licencias, stock, pedidos,
@@ -591,7 +599,7 @@ Todas las tablas de negocio tienen `empresa_id` y RLS. Migraciones en `supabase/
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run lint` | ESLint |
 | `npm run bootstrap` | Crea empresa + usuario Dirección con la service role key |
-| `npm run plataforma:admin` | Da acceso al backoffice `/admin` (alta y suspensión de empresas) |
+| `npm run plataforma:admin` | Da acceso al backoffice `/admin` (empresas, planes, pagos y suspensión) |
 | `npm run sql:unico` | Regenera `supabase/instalar_todo.sql` (migraciones + alta + demo en un solo script) |
 
 ## 17. Tests

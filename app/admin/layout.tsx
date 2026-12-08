@@ -20,6 +20,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
               <div className="flex items-center gap-1 text-xs text-zinc-500"><ShieldCheck className="size-3.5" />Administración de la plataforma</div>
             </div>
           </Link>
+          <nav className="ml-6 hidden items-center gap-1 text-sm sm:flex">
+            <Link href="/admin" className="btn-fantasma btn-chico">Empresas</Link>
+            <Link href="/admin/planes" className="btn-fantasma btn-chico">Planes</Link>
+          </nav>
           <div className="ml-auto flex items-center gap-2">
             <span className="hidden text-xs text-zinc-500 sm:inline">{admin.email}</span>
             <TemaToggle />

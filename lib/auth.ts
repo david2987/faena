@@ -31,6 +31,8 @@ export interface ConfigEmpresa {
   presupuesto_anticipo_pct?: number;
   presupuesto_validez_dias?: number;
   presupuesto_forma_pago?: string;
+  /** La Dirección ocultó la tarjeta de primeros pasos del panel. */
+  onboarding_oculto?: boolean;
 }
 
 export interface Perfil {
@@ -42,7 +44,7 @@ export interface Perfil {
   cliente_id: string | null;
   rol: { id: string; clave: string; nombre: string; superficie: Superficie; alcance: Alcance };
   permisos: Set<string>;
-  empresa: { id: string; nombre: string; codigo: string; zona_horaria: string; moneda: string; config: ConfigEmpresa };
+  empresa: { id: string; nombre: string; codigo: string; logo_path: string | null; zona_horaria: string; moneda: string; config: ConfigEmpresa };
 }
 
 export { celularDeEmail, DOMINIO_CAMPO, emailDeCelular } from './domain/campo';
@@ -60,7 +62,7 @@ export const getPerfil = cache(async (): Promise<Perfil | null> => {
   const { data: p } = await supabase
     .from('perfiles')
     .select(
-      'id, nombre, email, empresa_id, empleado_id, cliente_id, activo, roles(id, clave, nombre, superficie, alcance, rol_permisos(permiso)), empresas(id, nombre, codigo, zona_horaria, moneda, config)',
+      'id, nombre, email, empresa_id, empleado_id, cliente_id, activo, roles(id, clave, nombre, superficie, alcance, rol_permisos(permiso)), empresas(id, nombre, codigo, logo_path, zona_horaria, moneda, config)',
     )
     .eq('id', user.id)
     .maybeSingle();

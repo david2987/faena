@@ -8,7 +8,7 @@ Leyenda: ✅ implementado · 🟡 implementado sin verificar contra una base rea
 > punta a punta sobre PostgreSQL 17 (PGlite) con los esquemas `auth` y `storage` de Supabase
 > simulados, incluida la RLS con un usuario de Dirección y un supervisor con alcance de zona.
 > Falta correrlas en el proyecto Supabase real (pg_cron, Realtime y Storage reales).
-> La lógica de dominio en TypeScript sí está verificada (Vitest, 100 tests, incluidos los de aislamiento entre empresas sobre PGlite) y el build de
+> La lógica de dominio en TypeScript sí está verificada (Vitest, 122 tests, incluidos los de aislamiento entre empresas y de planes sobre PGlite) y el build de
 > Next.js compila sin errores de tipos.
 
 ## Por módulo
@@ -76,15 +76,31 @@ Leyenda: ✅ implementado · 🟡 implementado sin verificar contra una base rea
   `empresa_id`, inserciones y funciones sobre otra empresa, archivos, suspensión y backoffice.
 - `npm run sql:unico` funcionaba mal en Windows (finales de línea CRLF): corregido.
 
+- `0017_planes.sql` (fase 2 para vender a varias empresas):
+  - Planes (Prueba 14 días, Básico, Profesional, Empresa) con límites de empleados activos, sitios
+    activos y usuarios de oficina, controlados en la base. Editables en `/admin/planes`. Las
+    empresas existentes pasan a "Empresa" (sin límites ni vencimiento): no cambia nada para ellas.
+  - Cobro manual: plan, vencimiento y pagos por empresa en `/admin/empresas/[id]`. Aviso a 7, 3 y
+    1 día y suspensión automática pasada la gracia (pg_cron); el pago la reactiva.
+  - Configuración muestra el plan, el uso y los pagos; el panel avisa cuando está por vencer.
+  - Primeros pasos en el inicio del panel (alta guiada) según lo que la empresa ya cargó.
+  - Logo por empresa (panel, login, remitos, propuestas, OC, recorridos y QR del sitio).
+  - Subdominio por empresa (`limsur.dominio`): login con su marca y código de campo precargado.
+
 ## Pendiente
 
-- ⏳ Ejecutar `0015_recibos.sql` y `0016_multiempresa.sql` en producción **antes** de desplegar
-  esta versión de la app (la app ya lee `empresas.codigo`).
+- ⏳ Ejecutar `0015_recibos.sql`, `0016_multiempresa.sql` y `0017_planes.sql` en producción **antes**
+  de desplegar esta versión de la app (la app ya lee `empresas.codigo` y `empresas.logo_path`).
+- ⏳ Definir los precios de los planes en `/admin/planes` (vienen vacíos, salvo Prueba).
+- ⏳ Subdominios: DNS comodín y ruta `*.dominio/*` del Worker en Cloudflare + `NEXT_PUBLIC_DOMINIO_BASE`.
 - ⏳ Crear el primer administrador de la plataforma (`npm run plataforma:admin`) y avisar a cada
   empresa su código de campo (se ve en Configuración y en la ficha de cada empleado).
 - ⏳ Aplicar las migraciones en el proyecto Supabase real.
 - ⏳ Correr los tests de `supabase/tests/` también contra el Supabase real (pg_cron, Storage, Realtime).
-- ⏳ Multi-empresa fase 2: planes y límites, cobro, alta guiada, subdominio y logo por empresa.
+- ⏳ Cobro automático con un proveedor (Mercado Pago / Stripe) sobre `plataforma_registrar_pago`.
+- ⏳ Registro público de empresas (autoalta con prueba gratis y verificación de email).
+- ⏳ Multi-empresa fase 3: tareas programadas que salteen empresas suspendidas, exportación y
+  baja de datos por empresa, términos y condiciones.
 - ⏳ Ingreso de soporte a una empresa (impersonación con auditoría) desde `/admin`.
 - ⏳ Configurar `CAMPO_PIN_SECRETO` en Cloudflare antes de desplegar.
 - ⏳ Tests end-to-end (Playwright) de los flujos de campo.

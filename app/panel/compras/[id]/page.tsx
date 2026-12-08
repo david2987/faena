@@ -1,3 +1,4 @@
+import { LogoEmpresa } from '@/components/Logo';
 import { notFound } from 'next/navigation';
 import { FormAccion } from '@/components/FormAccion';
 import { Imprimir } from '@/components/Imprimir';
@@ -31,7 +32,7 @@ export default async function Orden({ params }: { params: Promise<{ id: string }
       </div>
       <div className="card space-y-6 p-8">
         <div className="flex justify-between border-b pb-4">
-          <div><div className="text-xl font-bold">{perfil.empresa.nombre}</div><div className="muted">Orden de compra</div></div>
+          <div><LogoEmpresa path={perfil.empresa.logo_path} nombre={perfil.empresa.nombre} className="mb-2 h-12 max-w-48" /><div className="text-xl font-bold">{perfil.empresa.nombre}</div><div className="muted">Orden de compra</div></div>
           <div className="text-right"><div className="text-2xl font-semibold">OC N° {String(o.numero).padStart(6, '0')}</div><div className="muted">{fecha(o.fecha)}</div><Estado valor={o.estado} /></div>
         </div>
         <div className="grid grid-cols-2 gap-4 text-sm">

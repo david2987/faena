@@ -10,6 +10,7 @@ import { hoy, nombreEmpleado, rangoDias } from '@/lib/consultas';
 import { sumarDias, fechaLocal } from '@/lib/domain/tz';
 import { hora } from '@/lib/formato';
 import { createClient } from '@/lib/supabase/server';
+import { PrimerosPasos } from './PrimerosPasos';
 
 export const metadata = { title: 'Dirección' };
 
@@ -96,6 +97,7 @@ export default async function Direccion({ searchParams }: { searchParams: Promis
         <EnVivo tablas={['fichajes', 'faltas', 'pedidos', 'reclamos', 'turnos']} />
       </Encabezado>
       {sp.denegado && <Aviso tono="error">No tenés permiso para la sección solicitada.</Aviso>}
+      <PrimerosPasos perfil={perfil} />
 
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         <Stat etiqueta="Servicios de hoy" valor={totalHoy} detalle="turnos planificados" icono={CalendarClock} href="/panel/turnos" />

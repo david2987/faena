@@ -1,16 +1,23 @@
 import { Building2, Clock, Fingerprint, Users } from 'lucide-react';
+import Link from 'next/link';
 import { FormAccion } from '@/components/FormAccion';
 import { Badge, Encabezado, Stat, Vacio } from '@/components/ui';
-import { fecha, fechaHora, numero } from '@/lib/formato';
-import { requireAdminPlataforma, type EmpresaPlataforma } from '@/lib/plataforma';
+import { estadoVencimiento } from '@/lib/domain/plan';
+import { fecha, fechaHora, hoyLocal, numero } from '@/lib/formato';
+import { requireAdminPlataforma, type EmpresaPlataforma, type Plan } from '@/lib/plataforma';
 import { createClient } from '@/lib/supabase/server';
 import { cambiarEstadoEmpresa, crearEmpresa } from './actions';
 
 export default async function AdminEmpresas() {
   await requireAdminPlataforma();
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc('plataforma_empresas');
+  const [{ data, error }, { data: planesData }] = await Promise.all([
+    supabase.rpc('plataforma_empresas'),
+    supabase.from('planes').select('*').eq('activo', true).order('orden'),
+  ]);
   const empresas = (data ?? []) as EmpresaPlataforma[];
+  const planes = (planesData ?? []) as Plan[];
+  const hoy = hoyLocal();
   const activas = empresas.filter((e) => e.activa);
 
   return (
@@ -33,13 +40,14 @@ export default async function AdminEmpresas() {
           <div className="tabla-wrap">
             <table>
               <thead>
-                <tr><th>Empresa</th><th>Código</th><th>Estado</th><th className="text-right">Usuarios</th><th className="text-right">Empleados</th><th className="text-right">Sitios</th><th className="text-right">Fichajes 30 d</th><th>Último fichaje</th><th /></tr>
+                <tr><th>Empresa</th><th>Código</th><th>Plan</th><th>Estado</th><th className="text-right">Usuarios</th><th className="text-right">Empleados</th><th className="text-right">Sitios</th><th className="text-right">Fichajes 30 d</th><th>Último fichaje</th><th /></tr>
               </thead>
               <tbody>
                 {empresas.map((e) => (
                   <tr key={e.id}>
-                    <td><div className="font-medium">{e.nombre}</div><div className="muted text-xs">alta {fecha(e.created_at)}</div></td>
+                    <td><Link href={`/admin/empresas/${e.id}`} className="enlace font-medium">{e.nombre}</Link><div className="muted text-xs">alta {fecha(e.created_at)}</div></td>
                     <td className="font-mono">{e.codigo}</td>
+                    <td><VencePlan e={e} hoy={hoy} /></td>
                     <td>
                       {e.activa ? <Badge tono="verde" punto>Activa</Badge> : <Badge tono="rojo" punto>Suspendida</Badge>}
                       {!e.activa && <div className="muted mt-1 max-w-48 text-xs">{e.suspendida_motivo} · {fecha(e.suspendida_en)}</div>}
@@ -79,11 +87,33 @@ export default async function AdminEmpresas() {
             <label>Código (opcional)</label>
             <input name="codigo" pattern="[A-Za-z0-9]{3,10}" maxLength={10} className="input font-mono uppercase" placeholder="Se genera del nombre" />
           </div>
+          <div>
+            <label>Plan</label>
+            <select name="plan" defaultValue={planes.some((p) => p.clave === 'prueba') ? 'prueba' : planes[0]?.clave} className="input">
+              {planes.map((p) => <option key={p.clave} value={p.clave}>{p.nombre}{p.dias_prueba ? ` (${p.dias_prueba} días)` : ''}</option>)}
+            </select>
+          </div>
           <div><label>Nombre de quien administra</label><input name="nombre" required className="input" placeholder="Ana Pérez" /></div>
           <div><label>Email</label><input name="email" type="email" required className="input" placeholder="ana@limpiezasdelsur.com" /></div>
           <div><label>Contraseña inicial</label><input name="password" type="password" minLength={8} required autoComplete="new-password" className="input" /></div>
         </FormAccion>
       </div>
     </>
+  );
+}
+
+function VencePlan({ e, hoy }: { e: EmpresaPlataforma; hoy: string }) {
+  const v = estadoVencimiento(e.vence_el, hoy);
+  return (
+    <div>
+      <div className="text-sm">{e.plan_nombre}</div>
+      {v.nivel === 'sin_vencimiento' ? <div className="muted text-xs">sin vencimiento</div> : (
+        <div className="mt-0.5">
+          <Badge tono={v.nivel === 'vencido' ? 'rojo' : v.nivel === 'aviso' ? 'ambar' : 'gris'}>
+            {v.nivel === 'vencido' ? 'venció' : 'vence'} {fecha(e.vence_el)}
+          </Badge>
+        </div>
+      )}
+    </div>
   );
 }

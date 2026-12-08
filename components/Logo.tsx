@@ -1,3 +1,5 @@
+import { urlLogo } from '@/lib/logo';
+
 /**
  * Marca Jornix: una "J" que es a la vez un pin de ubicación con un check
  * (entrada verificada en el sitio).
@@ -26,4 +28,12 @@ export function Logo({ className = '', claro = false, tamano = 'size-8' }: { cla
       <span className={`text-lg font-semibold tracking-tight ${claro ? 'text-white' : 'text-zinc-950 dark:text-white'}`}>Jornix</span>
     </span>
   );
+}
+
+/** Logo de la empresa cliente (bucket público `logos`), o nada si no cargó uno. */
+export function LogoEmpresa({ path, nombre, className = 'h-12 max-w-40' }: { path: string | null | undefined; nombre: string; className?: string }) {
+  const src = urlLogo(path);
+  if (!src) return null;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src} alt={`Logo de ${nombre}`} className={`object-contain object-left ${className}`} />;
 }

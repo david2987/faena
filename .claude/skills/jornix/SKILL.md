@@ -222,6 +222,32 @@ alcance propio); `cliente` (portal). Cada rol tiene `superficie` (panel|campo|po
   `empresa_id`, que otra empresa no lea/edite/borre. Tabla nueva → queda cubierta sola; correr
   `npm test` después de cada migración.
 
+## 6d. Planes, cuenta y marca (0017)
+
+- `planes` (global, sólo lectura para empresas; se edita en `/admin/planes` con
+  `plataforma_guardar_plan`): `max_empleados` (activos, `estado <> 'baja'`), `max_sitios`
+  (activos), `max_usuarios` (perfiles activos con rol de superficie panel). null = sin límite.
+  `dias_prueba` no null = plan de prueba; `dias_gracia` = días tras el vencimiento antes de suspender.
+- Los límites se controlan en la BASE (constraint triggers `trg_limite_plan` en empleados, sitios
+  y perfiles → `controlar_limite_plan`), para cualquier rol, incluido service role. El mensaje
+  ("Tu plan X permite hasta N …") llega tal cual a la action. No poner el control sólo en la UI.
+- `empresas.plan`, `vence_el` (null = sin vencimiento), `suspendida_auto`: protegidos por
+  `proteger_empresa`. `crear_empresa(..., p_codigo, p_plan default 'empresa')`: sin plan =
+  sin límites ni vencimiento (instalación propia); desde `/admin` se elige (por defecto prueba).
+- Cobro manual: `/admin/empresas/[id]` → `plataforma_registrar_pago` (tabla `pagos_empresa`,
+  la empresa la lee en Configuración) extiende `vence_el` y reactiva si estaba `suspendida_auto`.
+  `revisar_vencimientos()` (pg_cron 09:30) avisa a 7/3/1 días y suspende pasada la gracia.
+- `mi_plan()` → uso del plan (`lib/cuenta.ts::getMiPlan`): Configuración y franja de aviso del panel.
+- Primeros pasos (`lib/domain/plan.ts::pasosOnboarding`, `app/panel/PrimerosPasos.tsx`): se
+  calculan con los datos cargados; se ocultan con `config.onboarding_oculto`.
+- Logo: bucket PÚBLICO `logos/{empresa_id}/logo-<ts>.(png|jpg|webp)`, 1 MB; `empresas.logo_path`
+  (el trigger exige que apunte a la carpeta propia). `<LogoEmpresa>` en `components/Logo.tsx`
+  (panel, impresos, QR, login).
+- Subdominio: `{codigo}.NEXT_PUBLIC_DOMINIO_BASE` (o el host de `NEXT_PUBLIC_APP_URL`). El
+  middleware pasa el código en `x-jornix-empresa` (descarta el que mande el navegador);
+  `empresaDelHost()` (`lib/subdominio.ts`) usa `empresa_publica()` (anon: nombre, código, logo).
+  Sólo marca el login y precarga el código de campo; no restringe quién entra.
+
 ## 7. Comandos
 
 ```
@@ -234,7 +260,7 @@ npm run plataforma:admin -- --email soporte@x.com --password "..."
 ```
 
 Entorno: `.env.local` con `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
-`SUPABASE_SERVICE_ROLE_KEY`, `CAMPO_PIN_SECRETO`, `NEXT_PUBLIC_APP_URL`.
+`SUPABASE_SERVICE_ROLE_KEY`, `CAMPO_PIN_SECRETO`, `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_DOMINIO_BASE` (opcional).
 
 Reglas de seguridad (migración 0014):
 - Funciones nuevas: quedan cerradas a `anon`; si son internas, `revoke execute ... from authenticated`.

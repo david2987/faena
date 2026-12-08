@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { fechaOpc, id, idOpc, idsDe, itemsConPrefijo, leer, numero, rutaInterna, texto, textoOpc } from './validacion';
+import { enteroOpc, fechaOpc, id, idOpc, idsDe, itemsConPrefijo, leer, numero, rutaInterna, texto, textoOpc } from './validacion';
 
 const UUID = '3f2b8c1e-9a4d-4e7b-8c2a-1d5e6f7a8b9c';
 const fd = (campos: Record<string, string | string[]>) => {
@@ -44,5 +44,15 @@ describe('validacion', () => {
   it('idsDe valida campos repetidos', () => {
     expect(idsDe(fd({ zonas: [UUID, UUID] }), 'zonas')).toEqual({ ok: true, data: [UUID, UUID] });
     expect(idsDe(fd({ zonas: [UUID, 'mal'] }), 'zonas').ok).toBe(false);
+  });
+});
+
+describe('enteroOpc', () => {
+  it('vacío es null; enteros no negativos pasan', () => {
+    expect(enteroOpc().parse('')).toBeNull();
+    expect(enteroOpc().parse(undefined)).toBeNull();
+    expect(enteroOpc().parse('25')).toBe(25);
+    expect(enteroOpc().safeParse('2.5').success).toBe(false);
+    expect(enteroOpc().safeParse('-1').success).toBe(false);
   });
 });
