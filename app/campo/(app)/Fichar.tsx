@@ -4,7 +4,9 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Camara } from '@/components/Camara';
 import { esPausa, pideSelfie, pideUbicacion, type ModoSelfie, type TipoFichaje } from '@/lib/domain/fichaje';
-import { evaluarGeocerca, formatearDistancia, sitioMasCercano, type SitioGeo } from '@/lib/domain/geo';
+import {
+  calidadGps, evaluarGeocerca, formatearDistancia, mejorLectura, pareceUbicacionAproximada, sitioMasCercano, type LecturaGps, type SitioGeo,
+} from '@/lib/domain/geo';
 import { MOTIVOS_FICHAJE } from '@/lib/formato';
 import { enviarOEncolar, nuevoIdLocal } from '@/lib/offline';
 
@@ -12,6 +14,9 @@ type Tipo = TipoFichaje;
 export interface Sitio extends SitioGeo { id: string; nombre: string }
 
 const ETIQUETA: Record<Tipo, string> = { entrada: 'Marcar entrada', salida: 'Marcar salida', pausa_inicio: 'Iniciar pausa', pausa_fin: 'Terminar pausa' };
+/** Cuánto esperamos a que el GPS afine antes de ofrecer seguir igual. */
+const ESPERA_GPS_MS = 20_000;
+
 const ICONO: Record<Tipo, LucideIcon> = { entrada: LogIn, salida: LogOut, pausa_inicio: Coffee, pausa_fin: Play };
 
 /**
@@ -27,7 +32,10 @@ export function Fichar({ ultimo, sitioTurno, sitios, empresaId, precisionMax, se
   const [tipo, setTipo] = useState<Tipo | null>(null);
   const [online, setOnline] = useState(true);
   const [paso, setPaso] = useState<'gps' | 'selfie' | 'confirmar' | 'enviando' | 'listo'>('gps');
-  const [pos, setPos] = useState<GeolocationPosition | null>(null);
+  const [pos, setPos] = useState<LecturaGps | null>(null);
+  const [intento, setIntento] = useState(0);
+  const [inicioGps, setInicioGps] = useState(0);
+  const [ahora, setAhora] = useState(0);
   const [gpsError, setGpsError] = useState<string | null>(null);
   const [selfie, setSelfie] = useState<Blob | null>(null);
   const [resultado, setResultado] = useState<{ estado: string; motivos?: string[]; distancia_m?: number; sitio?: string; encolado?: boolean; error?: string } | null>(null);
@@ -53,20 +61,37 @@ export function Fichar({ ultimo, sitioTurno, sitios, empresaId, precisionMax, se
   useEffect(() => {
     if (!tipo || paso !== 'gps') return;
     if (!navigator.geolocation) { setGpsError('Este dispositivo no tiene GPS disponible'); return; }
-    watch.current = navigator.geolocation.watchPosition(setPos, (e) => setGpsError(e.code === 1 ? 'Permití el acceso a la ubicación para fichar' : 'No se pudo obtener la ubicación'), { enableHighAccuracy: true, maximumAge: 0, timeout: 30000 });
-    return () => { if (watch.current != null) navigator.geolocation.clearWatch(watch.current); };
-  }, [tipo, paso]);
+    const t0 = Date.now();
+    setInicioGps(t0);
+    setAhora(t0);
+    // Nos quedamos con la lectura más precisa: la primera suele ser aproximada (antenas/wifi).
+    watch.current = navigator.geolocation.watchPosition(
+      (p) => { setGpsError(null); setPos((prev) => mejorLectura(prev, { lat: p.coords.latitude, lng: p.coords.longitude, precision: p.coords.accuracy, t: Date.now() })); },
+      (e) => { if (e.code === 1) setGpsError('Permití el acceso a la ubicación para fichar'); else if (e.code !== 3) setGpsError('No se pudo obtener la ubicación'); },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 60000 },
+    );
+    const reloj = setInterval(() => setAhora(Date.now()), 1000);
+    return () => { clearInterval(reloj); if (watch.current != null) navigator.geolocation.clearWatch(watch.current); };
+  }, [tipo, paso, intento]);
 
   const objetivo = useMemo(() => {
     if (qr) return qr.sitio;
     if (sitioTurno) return sitioTurno;
-    return pos ? sitioMasCercano(sitios, pos.coords.latitude, pos.coords.longitude) : null;
+    return pos ? sitioMasCercano(sitios, pos.lat, pos.lng) : null;
   }, [qr, sitioTurno, sitios, pos]);
-  const geo = pos && objetivo ? evaluarGeocerca(objetivo, pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, precisionMax) : null;
+  const geo = pos && objetivo ? evaluarGeocerca(objetivo, pos.lat, pos.lng, pos.precision, precisionMax) : null;
+  const calidad = pos ? calidadGps(pos.precision, precisionMax) : null;
+  const esperando = ahora - inicioGps < ESPERA_GPS_MS;
+  const segundosRestantes = Math.max(0, Math.ceil((ESPERA_GPS_MS - (ahora - inicioGps)) / 1000));
   const url = useMemo(() => (selfie ? URL.createObjectURL(selfie) : null), [selfie]);
 
   function reiniciar() {
     setTipo(null); setPaso('gps'); setPos(null); setSelfie(null); setResultado(null); setGpsError(null);
+  }
+
+  function seguir() {
+    if (watch.current != null) navigator.geolocation.clearWatch(watch.current);
+    setPaso(conSelfie ? 'selfie' : 'confirmar');
   }
 
   async function confirmar() {
@@ -75,7 +100,7 @@ export function Fichar({ ultimo, sitioTurno, sitios, empresaId, precisionMax, se
     const op = {
       id: nuevoIdLocal(), tipo: 'fichaje' as const, creada: new Date().toISOString(), intentos: 0,
       payload: {
-        tipo, lat: pos?.coords.latitude ?? null, lng: pos?.coords.longitude ?? null, precision: pos?.coords.accuracy ?? null,
+        tipo, lat: pos?.lat ?? null, lng: pos?.lng ?? null, precision: pos ? Math.round(pos.precision) : null,
         ...(qr && !esPausa(tipo) ? { qr: qr.token } : {}),
       },
       archivos: (selfie ? { selfie } : {}) as Record<string, Blob>,
@@ -170,11 +195,22 @@ export function Fichar({ ultimo, sitioTurno, sitios, empresaId, precisionMax, se
                   {geo?.dentro ? <CheckCircle2 className="mt-0.5 size-4 shrink-0" /> : <XCircle className="mt-0.5 size-4 shrink-0" />}
                   <span>{objetivo ? (geo?.dentro ? <>Estás dentro de <strong>{objetivo.nombre}</strong></> : <>Estás a {formatearDistancia(geo!.distanciaM)} de <strong>{objetivo.nombre}</strong> (radio {objetivo.radio_m} m)</>) : 'No hay sitios cargados'}</span>
                 </div>
-                <div className="mt-1 pl-6 text-xs opacity-80">Precisión del GPS ±{Math.round(pos.coords.accuracy)} m {geo && !geo.precisionOk && '· baja precisión: esperá unos segundos al aire libre'}</div>
               </div>
-              <button className="btn-primario w-full py-3" onClick={() => { if (watch.current != null) navigator.geolocation.clearWatch(watch.current); setPaso(conSelfie ? 'selfie' : 'confirmar'); }}>
-                Continuar
-              </button>
+              <PrecisionGps precision={pos.precision} maximo={precisionMax} calidad={calidad!} />
+
+              {calidad !== 'mala' ? (
+                <button className="btn-primario w-full py-3" onClick={seguir}>Continuar</button>
+              ) : esperando ? (
+                <p className="flex items-center justify-center gap-2 py-1 text-sm text-zinc-500">
+                  <Loader2 className="size-4 animate-spin text-marca-600" />Afinando la ubicación… ({segundosRestantes} s)
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  <ConsejosGps aproximada={pareceUbicacionAproximada(pos.precision)} />
+                  <button className="btn-secundario w-full" onClick={() => { setPos(null); setIntento((i) => i + 1); }}><RotateCcw className="size-4" />Volver a intentar</button>
+                  <button className="btn-fantasma w-full text-sm" onClick={seguir}>Continuar igual (queda para revisión)</button>
+                </div>
+              )}
               <p className="muted text-xs">La validación final la hace el servidor. La hora la pone el servidor, no el teléfono.</p>
             </>
           )}
@@ -232,5 +268,37 @@ function Pasos({ paso, ubicacion, selfie }: { paso: string; ubicacion: boolean; 
         </li>
       ))}
     </ol>
+  );
+}
+
+/** Barra de precisión: cuánto error tiene la ubicación y cuánto acepta la empresa. */
+function PrecisionGps({ precision, maximo, calidad }: { precision: number; maximo: number; calidad: 'buena' | 'aceptable' | 'mala' }) {
+  const color = calidad === 'buena' ? 'bg-emerald-500' : calidad === 'aceptable' ? 'bg-amber-500' : 'bg-red-500';
+  const texto = calidad === 'buena' ? 'Precisión buena' : calidad === 'aceptable' ? 'Precisión aceptable' : 'Precisión baja';
+  const lleno = Math.max(6, Math.min(100, (maximo / Math.max(precision, 1)) * 100));
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between text-xs">
+        <span className="font-medium">{texto}</span>
+        <span className="tabular-nums text-zinc-500">±{Math.round(precision)} m · máximo ±{maximo} m</span>
+      </div>
+      <div className="h-1.5 overflow-hidden rounded-full bg-zinc-200 dark:bg-zinc-800"><div className={`h-full rounded-full transition-all ${color}`} style={{ width: `${lleno}%` }} /></div>
+    </div>
+  );
+}
+
+/** Qué puede hacer el operario cuando el GPS no afina. */
+function ConsejosGps({ aproximada }: { aproximada: boolean }) {
+  return (
+    <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-inset ring-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:ring-amber-500/20">
+      <div className="mb-1 flex items-center gap-2 font-medium"><AlertTriangle className="size-4 shrink-0" />{aproximada ? 'Tu celular está dando la ubicación aproximada' : 'El GPS no logra la precisión necesaria'}</div>
+      <ul className="list-disc space-y-1 pl-5 text-xs">
+        {aproximada && <li><strong>iPhone:</strong> Ajustes → Privacidad → Localización → Safari (o el navegador) → activá <strong>Ubicación exacta</strong>.</li>}
+        {aproximada && <li><strong>Android:</strong> Ajustes → Ubicación → activá <strong>Precisión de la ubicación de Google</strong>, y en el permiso del navegador elegí <strong>Precisa</strong>.</li>}
+        <li>Encendé el <strong>Wi-Fi</strong> aunque no te conectes: ayuda mucho adentro de edificios.</li>
+        <li>Acercate a una ventana o salí unos pasos al aire libre y volvé a intentar.</li>
+        <li>Desactivá el ahorro de batería mientras fichás.</li>
+      </ul>
+    </div>
   );
 }

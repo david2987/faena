@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { distanciaM, evaluarGeocerca, puntoEnPoligono, sitioMasCercano } from './geo';
+import { calidadGps, distanciaM, evaluarGeocerca, mejorLectura, pareceUbicacionAproximada, puntoEnPoligono, sitioMasCercano } from './geo';
 
 // Obelisco, Buenos Aires
 const OBELISCO = { lat: -34.6037, lng: -58.3816 };
@@ -44,5 +44,34 @@ describe('geocerca', () => {
       { id: 'b', lat: -34.7, lng: -58.5, radio_m: 100 },
     ];
     expect(sitioMasCercano(sitios, -34.61, -58.39)?.id).toBe('a');
+  });
+});
+
+describe('lecturas del GPS', () => {
+  const l = (precision: number, t: number) => ({ lat: -32.95, lng: -60.66, precision, t });
+
+  it('se queda con la lectura más precisa', () => {
+    let m = mejorLectura(null, l(800, 0));
+    m = mejorLectura(m, l(45, 2000));
+    m = mejorLectura(m, l(120, 4000));
+    expect(m.precision).toBe(45);
+  });
+
+  it('una lectura vieja no gana aunque sea más precisa', () => {
+    const m = mejorLectura(l(10, 0), l(60, 31_000));
+    expect(m.precision).toBe(60);
+  });
+
+  it('ignora lecturas sin precisión válida', () => {
+    expect(mejorLectura(l(50, 0), l(NaN, 1000)).precision).toBe(50);
+    expect(mejorLectura(l(50, 0), l(0, 1000)).precision).toBe(50);
+  });
+
+  it('calidad según el máximo de la empresa', () => {
+    expect(calidadGps(12, 100)).toBe('buena');
+    expect(calidadGps(80, 100)).toBe('aceptable');
+    expect(calidadGps(150, 100)).toBe('mala');
+    expect(calidadGps(25, 20)).toBe('mala');
+    expect(pareceUbicacionAproximada(1500)).toBe(true);
   });
 });

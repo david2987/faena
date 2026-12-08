@@ -69,3 +69,45 @@ export function sitioMasCercano<T extends SitioGeo>(sitios: T[], lat: number, ln
 export function formatearDistancia(m: number): string {
   return m < 1000 ? `${Math.round(m)} m` : `${(m / 1000).toFixed(1)} km`;
 }
+
+// ---------------------------------------------------------------------------
+// Lecturas del GPS: el celular entrega primero una ubicación aproximada (antenas,
+// wifi) y la va afinando. Nos quedamos con la mejor lectura reciente en vez de la
+// última, para no mandar al servidor una precisión de cientos de metros.
+// ---------------------------------------------------------------------------
+
+export interface LecturaGps {
+  lat: number;
+  lng: number;
+  /** Radio de error en metros (coords.accuracy). */
+  precision: number;
+  /** Momento de la lectura (ms). */
+  t: number;
+}
+
+/** Ventana en la que una lectura sigue sirviendo (si la persona se mueve, manda la nueva). */
+export const VENTANA_LECTURA_MS = 30_000;
+
+/** La más precisa entre la actual y la nueva, descartando la actual si ya es vieja. */
+export function mejorLectura(actual: LecturaGps | null, nueva: LecturaGps, ventanaMs = VENTANA_LECTURA_MS): LecturaGps {
+  if (!Number.isFinite(nueva.precision) || nueva.precision <= 0) return actual ?? nueva;
+  if (!actual) return nueva;
+  if (nueva.t - actual.t > ventanaMs) return nueva;
+  return nueva.precision <= actual.precision ? nueva : actual;
+}
+
+export type CalidadGps = 'buena' | 'aceptable' | 'mala';
+
+/** Buena: hasta 30 m (o el máximo, si es menor). Aceptable: hasta el máximo de la empresa. */
+export function calidadGps(precisionM: number, precisionMaxM = 100): CalidadGps {
+  if (precisionM <= Math.min(30, precisionMaxM)) return 'buena';
+  return precisionM <= precisionMaxM ? 'aceptable' : 'mala';
+}
+
+/**
+ * Precisión de 1 km o más sostenida: el celular está dando la ubicación aproximada
+ * (iPhone con "Ubicación exacta" apagada, Android sin "Precisión de ubicación").
+ */
+export function pareceUbicacionAproximada(precisionM: number): boolean {
+  return precisionM >= 1000;
+}
