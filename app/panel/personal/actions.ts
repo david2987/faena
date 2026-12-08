@@ -101,30 +101,30 @@ export async function eliminarDocumento(_: R | null, fd: FormData): Promise<R> {
 /**
  * Acceso a la app de campo con celular + PIN de 6 dígitos.
  * Crea (o actualiza) el usuario de Supabase Auth con email sintético y PIN como contraseña.
+ * Si ya tiene acceso, cada dato se cambia por separado: el rol solo, el PIN solo, o el
+ * celular (que necesita un PIN, porque la contraseña se arma con celular + PIN).
  */
 export async function darAccesoCampo(_: R | null, fd: FormData): Promise<R> {
   const perfil = await requirePermiso('personal.gestionar');
   const empleadoId = String(fd.get('empleado_id'));
   const celular = String(fd.get('celular') ?? '').replace(/\D/g, '');
-  const pin = String(fd.get('pin') ?? '');
+  const pin = String(fd.get('pin') ?? '').trim();
   const rolId = String(fd.get('rol_id') ?? '');
   if (celular.length < 8) return { ok: false, error: 'Celular inválido (sólo números, con código de área)' };
-  if (!/^\d{6}$/.test(pin)) return { ok: false, error: 'El PIN debe tener 6 dígitos' };
+  if (pin && !/^\d{6}$/.test(pin)) return { ok: false, error: 'El PIN debe tener 6 dígitos' };
 
   const supabase = await createClient();
   const [{ data: emp }, { data: rol }] = await Promise.all([
     supabase.from('empleados').select('id, nombre, apellido, estado').eq('id', empleadoId).maybeSingle(),
-    supabase.from('roles').select('id, superficie').eq('id', rolId).maybeSingle(),
+    supabase.from('roles').select('id, nombre, superficie').eq('id', rolId).maybeSingle(),
   ]);
   if (!emp) return { ok: false, error: 'Legajo inexistente' };
   if (emp.estado === 'baja') return { ok: false, error: 'El legajo está dado de baja' };
   if (!rol || rol.superficie !== 'campo') return { ok: false, error: 'Elegí un rol de campo' };
 
   let admin: ReturnType<typeof createAdminClient>;
-  let clave: string;
   try {
     admin = createAdminClient();
-    clave = claveCampo(celular, pin);
   } catch (e) {
     console.error('Acceso de campo falló:', e);
     return { ok: false, error: errorDe(e) };
@@ -133,17 +133,42 @@ export async function darAccesoCampo(_: R | null, fd: FormData): Promise<R> {
   const nombre = `${emp.nombre} ${emp.apellido}`;
   const enUso = 'Ese celular ya lo usa otra persona';
   const { data: existente, error: eBuscar } = await admin
-    .from('perfiles').select('id').eq('empresa_id', perfil.empresa_id).eq('empleado_id', empleadoId).maybeSingle();
+    .from('perfiles').select('id, telefono, rol_id').eq('empresa_id', perfil.empresa_id).eq('empleado_id', empleadoId).maybeSingle();
   if (eBuscar) return { ok: false, error: errorDe(eBuscar) };
+  if (!existente && !pin) return { ok: false, error: 'Escribí un PIN de 6 dígitos para darle acceso' };
 
+  const cambiaCelular = !!existente && (existente.telefono ?? '').replace(/\D/g, '') !== celular;
+  if (cambiaCelular && !pin) {
+    return { ok: false, error: 'Para cambiar el celular escribí también un PIN (puede ser el mismo de antes)' };
+  }
+
+  const cambios: string[] = [];
   if (existente) {
-    // Ya tenía acceso: nuevo celular y/o PIN, rol actualizado
-    const r = await actualizarAcceso({ id: existente.id, email, password: clave, enUso, empresaId: perfil.empresa_id });
-    if (!r.ok) return r;
+    // Celular y/o PIN: se rearma la contraseña. Sólo el rol: no toca la contraseña.
+    if (pin) {
+      let clave: string;
+      try {
+        clave = claveCampo(celular, pin);
+      } catch (e) {
+        console.error('Acceso de campo falló:', e);
+        return { ok: false, error: errorDe(e) };
+      }
+      const r = await actualizarAcceso({ id: existente.id, email, password: clave, enUso, empresaId: perfil.empresa_id });
+      if (!r.ok) return r;
+      cambios.push(cambiaCelular ? 'celular y PIN' : 'PIN');
+    }
+    if (existente.rol_id !== rol.id) cambios.push(`rol (ahora ${rol.nombre})`);
     const { error } = await admin.from('perfiles')
       .update({ rol_id: rol.id, nombre, telefono: celular, activo: true }).eq('id', existente.id);
     if (error) return { ok: false, error: errorDe(error) };
   } else {
+    let clave: string;
+    try {
+      clave = claveCampo(celular, pin);
+    } catch (e) {
+      console.error('Acceso de campo falló:', e);
+      return { ok: false, error: errorDe(e) };
+    }
     const r = await altaUsuario({
       email, password: clave, enUso, metadata: { empleado_id: empleadoId },
       perfil: { empresa_id: perfil.empresa_id, rol_id: rol.id, nombre, telefono: celular, empleado_id: empleadoId },
@@ -153,10 +178,11 @@ export async function darAccesoCampo(_: R | null, fd: FormData): Promise<R> {
   await supabase.from('empleados').update({ telefono: celular }).eq('id', empleadoId);
   revalidatePath(`/panel/personal/${empleadoId}`);
   const codigo = perfil.empresa.codigo;
+  if (existente && !cambios.length) return { ok: true, mensaje: 'No había cambios para guardar' };
   return {
     ok: true,
     mensaje: existente
-      ? `Acceso actualizado. Para entrar: código de empresa ${codigo}, celular y el PIN nuevo`
+      ? `Se cambió: ${cambios.join(', ')}.${pin ? ` Para entrar: código de empresa ${codigo}, celular ${celular} y el PIN nuevo` : ' El celular y el PIN siguen iguales'}`
       : `Acceso listo. Para entrar: código de empresa ${codigo}, celular y PIN`,
   };
 }

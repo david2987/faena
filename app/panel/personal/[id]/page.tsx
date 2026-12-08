@@ -26,7 +26,7 @@ export default async function FichaEmpleado({ params }: { params: Promise<{ id: 
     supabase.from('sitios').select('id, nombre').eq('activo', true).order('nombre'),
     supabase.from('empleado_sitios').select('sitio_id').eq('empleado_id', id),
     supabase.from('empleado_documentos').select('*').eq('empleado_id', id).order('vence_el'),
-    supabase.from('perfiles').select('id, telefono, activo, roles(nombre)').eq('empleado_id', id).maybeSingle(),
+    supabase.from('perfiles').select('id, telefono, activo, rol_id, roles(nombre)').eq('empleado_id', id).maybeSingle(),
     supabase.from('roles').select('id, nombre, superficie').eq('superficie', 'campo').order('nombre'),
     supabase.from('faltas').select('id', { count: 'exact', head: true }).eq('empleado_id', id).eq('motivo', 'sin_entrada').neq('estado', 'justificada').gte('detectada_en', new Date(Date.now() - 30 * 86400000).toISOString()),
     calcularHorasPeriodo(perfil, desde, hasta, id),
@@ -67,11 +67,15 @@ export default async function FichaEmpleado({ params }: { params: Promise<{ id: 
             <span className="font-mono">{`${process.env.NEXT_PUBLIC_APP_URL ?? ''}/campo/login?empresa=${perfil.empresa.codigo}`}</span>
           </p>
           {gestiona && (
-            <FormAccion accion={darAccesoCampo} className="grid grid-cols-3 gap-3" boton={acceso ? 'Actualizar celular / PIN' : 'Dar acceso'}>
+            <FormAccion accion={darAccesoCampo} className="grid gap-3 sm:grid-cols-3" boton={acceso ? 'Guardar cambios' : 'Dar acceso'}>
               <input type="hidden" name="empleado_id" value={id} />
               <div><label>Celular</label><input name="celular" defaultValue={acceso?.telefono ?? e.telefono ?? ''} inputMode="numeric" required className="input" /></div>
-              <div><label>PIN (6 dígitos)</label><input name="pin" inputMode="numeric" pattern="\d{6}" maxLength={6} required className="input" /></div>
-              <div><label>Rol</label><select name="rol_id" className="input">{(roles ?? []).map((ro) => <option key={ro.id} value={ro.id}>{ro.nombre}</option>)}</select></div>
+              <div>
+                <label>{acceso ? 'PIN nuevo' : 'PIN (6 dígitos)'}</label>
+                <input name="pin" inputMode="numeric" pattern="\d{6}" maxLength={6} required={!acceso} placeholder={acceso ? 'Vacío = no cambia' : ''} className="input" autoComplete="off" />
+              </div>
+              <div><label>Rol</label><select name="rol_id" defaultValue={acceso?.rol_id ?? ''} className="input">{(roles ?? []).map((ro) => <option key={ro.id} value={ro.id}>{ro.nombre}</option>)}</select></div>
+              {acceso && <p className="muted text-xs sm:col-span-3">Cambiá sólo lo que necesites. Para cambiar el rol no hace falta el PIN. Para cambiar el celular escribí también un PIN (puede ser el mismo de antes).</p>}
             </FormAccion>
           )}
         </div>
