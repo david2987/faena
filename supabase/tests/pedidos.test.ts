@@ -179,3 +179,48 @@ describe('control contra los 3 meses anteriores', () => {
     expect((await avisos('fue rechazado'))[0]).toMatchObject({ perfil_id: operario, cuerpo: 'Ya se entregó ayer' });
   });
 });
+
+describe('plazo máximo de reparto (0020)', () => {
+  let p: string;
+
+  beforeAll(async () => {
+    p = await pedir([{ material_id: trapo, cantidad: 2 }]);
+    await como(db, A.usuario, () => db.query('select aprobar_pedido($1)', [p]));
+  });
+
+  it('al aprobarse arranca el plazo de 7 días', async () => {
+    const r = await uno<{ dias: number }>(`select round(extract(epoch from limite_entrega - aprobado_en) / 86400) as dias from pedidos where id = $1`, [p]);
+    expect(Number(r.dias)).toBe(7);
+  });
+
+  it('el repartidor elige cuándo lo lleva y avisa a quien pidió', async () => {
+    await como(db, repartidor, () => db.query('select fijar_plazo_reparto($1, 72)', [p]));
+    const r = await uno<{ plazo_horas: number; por: string }>('select plazo_horas, plazo_fijado_por as por from pedidos where id = $1', [p]);
+    expect(r).toEqual({ plazo_horas: 72, por: repartidor });
+    expect((await avisos('llega en 72 hs'))[0].perfil_id).toBe(operario);
+  });
+
+  it('no puede pasarse del plazo máximo', async () => {
+    await expect(como(db, repartidor, () => db.query('select fijar_plazo_reparto($1, null, current_date + 10)', [p]))).rejects.toThrow(/plazo máximo/);
+    await expect(como(db, operario, () => db.query('select fijar_plazo_reparto($1, 24)', [p]))).rejects.toThrow();
+  });
+
+  it('un día antes avisa al repartidor y a la oficina', async () => {
+    await db.query(`update pedidos set limite_entrega = now() + interval '5 hours', entrega_estimada = null where id = $1`, [p]);
+    await db.query('select revisar_repartos()');
+    const a = await avisos('queda 1 día');
+    expect(a.map((x) => x.permiso)).toEqual(['pedidos.entregar']);
+    expect((await avisos('vence mañana'))[0].permiso).toBe('pedidos.aprobar');
+    await db.query('select revisar_repartos()');
+    expect(await avisos('queda 1 día')).toHaveLength(1); // no repite
+  });
+
+  it('vencido: queda urgente de reparto y avisa a ambos', async () => {
+    await db.query(`update pedidos set limite_entrega = now() - interval '1 hour' where id = $1`, [p]);
+    await db.query('select revisar_repartos()');
+    const r = await uno<{ prioridad: string; vencido: boolean }>('select prioridad, vencido_en is not null as vencido from pedidos where id = $1', [p]);
+    expect(r).toEqual({ prioridad: 'urgente', vencido: true });
+    const u = await avisos('URGENTE');
+    expect(u.map((x) => x.permiso).sort()).toEqual(['pedidos.aprobar', 'pedidos.entregar']);
+  });
+});

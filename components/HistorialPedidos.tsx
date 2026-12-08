@@ -2,6 +2,7 @@ import { AlertTriangle, PackageCheck } from 'lucide-react';
 import Link from 'next/link';
 import { Estado, Stat } from '@/components/ui';
 import type { Perfil } from '@/lib/auth';
+import { ETIQUETA_PEDIDO } from '@/lib/domain/pedidos';
 import { dinero, fecha, numero } from '@/lib/formato';
 import { createClient } from '@/lib/supabase/server';
 
@@ -80,7 +81,7 @@ export async function HistorialPedidos({ perfil, empleadoId, sitioId }: { perfil
               <td><Link className="enlace" href={`/panel/pedidos?estado=todos&${filtro}&id=${p.id}`}>#{p.numero}</Link></td>
               <td>{fecha(p.created_at, tz)}</td>
               <td>{empleadoId ? p.sitios?.nombre : p.solicitante_nombre}</td>
-              <td><span className="flex items-center gap-1.5"><Estado valor={p.estado} />{p.observado && !p.observado_revisado_en && <AlertTriangle className="size-3.5 text-amber-500" aria-label="Observado" />}</span></td>
+              <td><span className="flex items-center gap-1.5"><Estado valor={p.estado} etiquetas={ETIQUETA_PEDIDO} />{p.observado && !p.observado_revisado_en && <AlertTriangle className="size-3.5 text-amber-500" aria-label="Observado" />}</span></td>
               <td className="text-right tabular-nums">{dinero(valor(p), perfil.empresa.moneda)}</td>
             </tr>
           ))}

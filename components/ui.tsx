@@ -83,8 +83,8 @@ export function Badge({ children, tono = 'gris', punto = false }: { children: Re
 }
 
 /** Estado de un registro con su color convencional. */
-export function Estado({ valor }: { valor: string }) {
-  return <Badge tono={TONO_ESTADO[valor] ?? 'gris'} punto>{ETIQUETA_ESTADO[valor] ?? valor}</Badge>;
+export function Estado({ valor, etiquetas }: { valor: string; etiquetas?: Record<string, string> }) {
+  return <Badge tono={TONO_ESTADO[valor] ?? 'gris'} punto>{etiquetas?.[valor] ?? ETIQUETA_ESTADO[valor] ?? valor}</Badge>;
 }
 
 export function Vacio({ children, icono: Icono = Inbox, titulo }: { children: React.ReactNode; icono?: LucideIcon; titulo?: string }) {

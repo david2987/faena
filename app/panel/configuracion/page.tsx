@@ -128,6 +128,8 @@ export default async function Configuracion() {
           <Num k="reclamos_limite_hora" l="Límite de reclamos QR / hora (defecto)" />
           <div><label>Tolerancia de pedidos (%)</label><input name="pedidos_tolerancia_pct" type="number" step="any" min={0} defaultValue={c.pedidos_tolerancia_pct ?? 20} className="input" />
             <p className="mt-1 text-xs text-zinc-500">Un pedido queda observado si con él el sitio recibe en el mes más que su promedio de los 3 meses anteriores más este %.</p></div>
+          <div><label>Plazo máximo de reparto (días)</label><input name="pedidos_dias_reparto" type="number" min={1} max={60} defaultValue={c.pedidos_dias_reparto ?? 7} className="input" />
+            <p className="mt-1 text-xs text-zinc-500">Desde que la oficina aprueba hasta que el sitio firma. Vencido, el pedido queda urgente de reparto y avisa.</p></div>
         </div>
       </FormAccion>
 

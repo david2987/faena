@@ -37,6 +37,8 @@ const esquemaConfig = z.object({
   presupuesto_validez_dias: numero('Validez inválida'),
   pedidos_tolerancia_pct: z.preprocess((v) => (v === '' || v == null ? 20 : v), numero('Tolerancia de pedidos inválida'))
     .refine((v) => v <= 500, { error: 'Tolerancia de pedidos: máximo 500 %' }),
+  pedidos_dias_reparto: z.preprocess((v) => (v === '' || v == null ? 7 : v), numero('Plazo de reparto inválido'))
+    .refine((v) => Number.isInteger(v) && v >= 1 && v <= 60, { error: 'Plazo de reparto: entre 1 y 60 días' }),
   zona_horaria: textoLibre(64).refine((v) => !v || zonaHorariaValida(v), { error: 'Zona horaria inválida' }),
   moneda: z.union([z.literal(''), z.string().regex(/^[A-Z]{3}$/, { error: 'Moneda inválida (código de 3 letras, ej. ARS)' })]).optional().transform((v) => v || 'ARS'),
 });
@@ -60,6 +62,7 @@ export async function guardarConfiguracion(_: R | null, fd: FormData): Promise<R
   config.presupuesto_anticipo_pct = d.presupuesto_anticipo_pct;
   config.presupuesto_validez_dias = d.presupuesto_validez_dias || 5;
   config.pedidos_tolerancia_pct = d.pedidos_tolerancia_pct;
+  config.pedidos_dias_reparto = d.pedidos_dias_reparto;
   if (d.ventana_sin_senal_h < 1 || d.ventana_sin_senal_h > 720) return { ok: false, error: 'Ventana sin señal: entre 1 y 720 h' };
   const supabase = await createClient();
   const { error } = await supabase.from('empresas').update({

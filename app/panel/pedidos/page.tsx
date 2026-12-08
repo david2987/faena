@@ -1,4 +1,4 @@
-import { AlertTriangle, CalendarClock, FileText, MapPin, PenLine, Truck, User, X } from 'lucide-react';
+import { AlarmClock, AlertTriangle, CalendarClock, FileText, MapPin, PenLine, Truck, User, X } from 'lucide-react';
 import Link from 'next/link';
 import { EnVivo } from '@/components/EnVivo';
 import { ExportarExcel } from '@/components/ExportarExcel';
@@ -7,7 +7,8 @@ import { FormAccion } from '@/components/FormAccion';
 import { Badge, Encabezado, Estado, Pestanas, Vacio } from '@/components/ui';
 import { requirePermiso } from '@/lib/auth';
 import { q } from '@/lib/consultas';
-import { evaluarConsumo, PLAZOS_ENTREGA, proximoPaso, textoEntrega } from '@/lib/domain/pedidos';
+import { estadoReparto, ETIQUETA_PEDIDO, evaluarConsumo, PLAZOS_ENTREGA, proximoPaso, textoEntrega } from '@/lib/domain/pedidos';
+import { fechaLocal, sumarDias } from '@/lib/domain/tz';
 import { dinero, fecha, fechaHora, numero } from '@/lib/formato';
 import { urlsFirmadas } from '@/lib/storage';
 import { createClient } from '@/lib/supabase/server';
@@ -18,7 +19,8 @@ export const metadata = { title: 'Pedidos' };
 const PESTANAS: { clave: string; label: string }[] = [
   { clave: 'pendiente', label: 'Pendientes' },
   { clave: 'observados', label: 'Observados' },
-  { clave: 'aprobado', label: 'Para entregar' },
+  { clave: 'urgentes', label: 'Urgentes de reparto' },
+  { clave: 'aprobado', label: 'En proceso' },
   { clave: 'en_camino', label: 'En camino' },
   { clave: 'parcial', label: 'Parciales' },
   { clave: 'entregado', label: 'Entregados' },
@@ -45,6 +47,7 @@ export default async function Pedidos({ searchParams }: { searchParams: Promise<
     .select('*, sitios(nombre, direccion), pedido_items(id, cantidad, cantidad_aprobada, cantidad_entregada, material_id, agregado, materiales(codigo, nombre, unidad, costo_unitario))')
     .order('created_at', { ascending: false }).limit(200);
   if (estado === 'observados') c = c.eq('observado', true).is('observado_revisado_en', null).not('estado', 'in', '(rechazado,cancelado)');
+  else if (estado === 'urgentes') c = c.in('estado', ['aprobado', 'parcial', 'en_camino']).lte('limite_entrega', new Date().toISOString());
   else if (estado !== 'todos') c = c.eq('estado', estado);
   if (sitioF) c = c.eq('sitio_id', sitioF);
   if (empleadoF) c = c.eq('empleado_id', empleadoF);
@@ -61,10 +64,12 @@ export default async function Pedidos({ searchParams }: { searchParams: Promise<
       supabase.from('pedidos').select('id', { count: 'exact', head: true }).eq('observado', true).is('observado_revisado_en', null).not('estado', 'in', '(rechazado,cancelado)'),
       supabase.from('pedidos').select('id', { count: 'exact', head: true }).in('estado', ['aprobado', 'parcial']),
       supabase.from('pedidos').select('id', { count: 'exact', head: true }).eq('estado', 'en_camino'),
+      supabase.from('pedidos').select('id', { count: 'exact', head: true }).in('estado', ['aprobado', 'parcial', 'en_camino']).lte('limite_entrega', new Date().toISOString()),
     ]),
   ]);
-  const [nPend, nObs, nEntregar, nCamino] = conteos.map((x) => x.count ?? 0);
-  const cuenta: Record<string, number> = { pendiente: nPend, observados: nObs, aprobado: nEntregar, en_camino: nCamino };
+  const [nPend, nObs, nEntregar, nCamino, nUrg] = conteos.map((x) => x.count ?? 0);
+  const cuenta: Record<string, number> = { pendiente: nPend, observados: nObs, aprobado: nEntregar, en_camino: nCamino, urgentes: nUrg };
+  const hoyLocal = fechaLocal(new Date(), tz);
   const stock = new Map<string, number>();
   for (const x of existencias ?? []) stock.set(x.material_id, (stock.get(x.material_id) ?? 0) + Number(x.cantidad));
   const consumo = new Map<string, any>((analisis ?? []).map((a: any) => [a.material_id, a]));
@@ -104,6 +109,7 @@ export default async function Pedidos({ searchParams }: { searchParams: Promise<
           {pedidos!.map((p: any) => {
             const abierto = sel === p.id;
             const items = (p.pedido_items ?? []) as Item[];
+            const rep = estadoReparto(p.estado, p.limite_entrega);
             const valor = items.reduce((a, i) => a + Number(i.cantidad_aprobada ?? i.cantidad) * Number(i.materiales?.costo_unitario ?? 0), 0);
             return (
               <div key={p.id} className={`card ${abierto ? 'border-marca-500' : ''}`}>
@@ -117,17 +123,19 @@ export default async function Pedidos({ searchParams }: { searchParams: Promise<
                     </div>
                   </Link>
                   <div className="flex flex-wrap gap-2">
+                    {rep && (rep.vencido || rep.porVencer) && <Badge tono={rep.vencido ? 'rojo' : 'ambar'}><AlarmClock className="size-3" />{rep.vencido ? 'Urgente de reparto' : rep.texto}</Badge>}
                     {p.observado && !p.observado_revisado_en && <Badge tono="ambar"><AlertTriangle className="size-3" />Observado</Badge>}
                     {p.observado && p.observado_revisado_en && <Badge tono="gris">Observado · revisado</Badge>}
                     {p.modificado && <Badge tono="azul">Modificado</Badge>}
                     <Badge tono={p.prioridad === 'urgente' || p.prioridad === 'alta' ? 'rojo' : 'gris'}>{p.prioridad}</Badge>
-                    <Estado valor={p.estado} />
+                    <Estado valor={p.estado} etiquetas={ETIQUETA_PEDIDO} />
                   </div>
                 </div>
                 {abierto && (
                   <div className="mt-4 space-y-5 border-t border-zinc-100 pt-4 dark:border-zinc-800">
                     <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
                       <span className="muted">{proximoPaso(p.estado, p.observado && !p.observado_revisado_en)}</span>
+                      {rep && <span className={rep.vencido ? 'font-medium text-red-600' : rep.porVencer ? 'text-amber-700 dark:text-amber-300' : 'muted'}>{rep.texto} (máximo {fecha(p.limite_entrega, tz)})</span>}
                       {p.empleado_id && <Link className="enlace" href={`/panel/pedidos?empleado=${p.empleado_id}`}>Pedidos de {p.solicitante_nombre ?? 'esta persona'}</Link>}
                       <Link className="enlace" href={`/panel/pedidos?sitio=${p.sitio_id}`}>Pedidos de {p.sitios?.nombre}</Link>
                       {p.fecha_necesaria && <span>Lo necesita para el {fecha(p.fecha_necesaria)}</span>}
@@ -186,7 +194,7 @@ export default async function Pedidos({ searchParams }: { searchParams: Promise<
                                   <span className="block rounded-lg px-3 py-1.5 text-sm ring-1 ring-inset ring-zinc-200 peer-checked:bg-marca-50 peer-checked:text-marca-700 peer-checked:ring-marca-500 dark:ring-white/10 dark:peer-checked:bg-marca-400/10 dark:peer-checked:text-marca-300">{o.l}</span>
                                 </label>
                               ))}
-                              <input type="date" name="entrega_fecha" className="input w-44" aria-label="Fecha de entrega" />
+                              <input type="date" name="entrega_fecha" min={hoyLocal} max={sumarDias(hoyLocal, perfil.empresa.config.pedidos_dias_reparto ?? 7)} className="input w-44" aria-label="Fecha de entrega" />
                             </div>
                           </fieldset>
                           {p.observado && <div><label>Motivo para aprobarlo igual (si corresponde)</label><input name="nota" className="input" placeholder="Ej.: limpieza de fin de obra este mes" /></div>}
@@ -203,7 +211,7 @@ export default async function Pedidos({ searchParams }: { searchParams: Promise<
                           <h3 className="flex items-center gap-2 text-base"><Truck className="size-4" />Despachar con el repartidor</h3>
                           <input type="hidden" name="id" value={p.id} />
                           <TablaDespacho items={items} depositos={depositos ?? []} />
-                          <p className="muted text-xs">Se descuenta del depósito y el sitio firma la recepción cuando llega.</p>
+                          <p className="muted text-xs">Se descuenta del depósito y el sitio firma la recepción cuando llega. Plazo máximo: {perfil.empresa.config.pedidos_dias_reparto ?? 7} días desde que se aprobó.</p>
                         </FormAccion>
                         <details className="rounded-xl bg-zinc-50 p-4 dark:bg-white/5">
                           <summary className="cursor-pointer text-sm font-medium">Entrega en mano (retira en el depósito)</summary>

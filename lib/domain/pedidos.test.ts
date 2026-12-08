@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diasParaEntrega, diferenciasRecepcion, evaluarConsumo, proximoPaso, textoEntrega } from './pedidos';
+import { diasParaEntrega, diferenciasRecepcion, estadoReparto, evaluarConsumo, proximoPaso, textoEntrega } from './pedidos';
 
 describe('control contra los 3 meses anteriores', () => {
   it('supera el promedio más la tolerancia → excede', () => {
@@ -41,5 +41,23 @@ describe('entrega', () => {
   it('próximo paso según el estado', () => {
     expect(proximoPaso('en_camino')).toContain('firma');
     expect(proximoPaso('pendiente', true)).toContain('3 meses');
+  });
+});
+
+describe('plazo máximo de reparto', () => {
+  const ahora = Date.parse('2026-12-08T12:00:00Z');
+  it('quedan días', () => {
+    expect(estadoReparto('aprobado', '2026-12-12T12:00:00Z', ahora)).toMatchObject({ vencido: false, porVencer: false, texto: 'Quedan 4 días para entregarlo' });
+  });
+  it('vence en menos de un día', () => {
+    expect(estadoReparto('en_camino', '2026-12-08T17:30:00Z', ahora)).toMatchObject({ porVencer: true, texto: 'Vence en 6 hs' });
+  });
+  it('vencido: urgente de reparto', () => {
+    expect(estadoReparto('parcial', '2026-12-06T10:00:00Z', ahora)).toMatchObject({ vencido: true, texto: 'Urgente de reparto: vencido hace 2 días' });
+    expect(estadoReparto('aprobado', '2026-12-08T11:00:00Z', ahora)?.texto).toBe('Urgente de reparto: vencido');
+  });
+  it('no corre en pedidos cerrados o sin aprobar', () => {
+    expect(estadoReparto('entregado', '2026-12-06T10:00:00Z', ahora)).toBeNull();
+    expect(estadoReparto('pendiente', null, ahora)).toBeNull();
   });
 });

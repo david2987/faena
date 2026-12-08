@@ -104,10 +104,16 @@ Leyenda: ✅ implementado · 🟡 implementado sin verificar contra una base rea
   - Avisos en la app de campo (campana) y enlace `/pedido/<id>` que abre el pedido en el panel o en campo.
   - Verificado en PGlite (`supabase/tests/pedidos.test.ts`, 11 escenarios).
 
+- `0020_plazo_reparto.sql`: al aprobar, el pedido queda «En proceso» y corre un plazo máximo de reparto
+  (7 días, configurable). El repartidor elige cuándo lo lleva (24/48/72/96 hs, 1 semana o fecha) dentro
+  del plazo y avisa a quien pidió. `revisar_repartos()` (pg_cron cada hora): un día antes avisa al
+  repartidor y a la oficina; vencido, el pedido queda «urgente de reparto» (prioridad urgente, pestaña
+  Urgentes en el panel, marca roja en la app del repartidor) y vuelve a avisar.
+
 ## Pendiente
 
 - ⏳ Ejecutar `0015_recibos.sql`, `0016_multiempresa.sql`, `0017_planes.sql`, `0018_cobertura_turno_terminado.sql`
-  y `0019_pedidos_reparto.sql` en producción **antes** de desplegar esta versión de la app.
+  `0019_pedidos_reparto.sql` y `0020_plazo_reparto.sql` en producción **antes** de desplegar esta versión de la app.
 - ⏳ Definir los precios de los planes en `/admin/planes` (vienen vacíos, salvo Prueba).
 - ⏳ Subdominios: DNS comodín y ruta `*.dominio/*` del Worker en Cloudflare + `NEXT_PUBLIC_DOMINIO_BASE`.
 - ⏳ Crear el primer administrador de la plataforma (`npm run plataforma:admin`) y avisar a cada

@@ -17,7 +17,7 @@ export default async function InicioCampo() {
   const tz = perfil.empresa.zona_horaria;
   const ahora = new Date();
   const reparte = perfil.permisos.has('pedidos.entregar');
-  const [{ data: turnos }, { data: habilitados }, { data: todos }, { data: ultimos }, { count: recibosPendientes }, { data: porRecibir }, { count: paraEntregar }] = await Promise.all([
+  const [{ data: turnos }, { data: habilitados }, { data: todos }, { data: ultimos }, { count: recibosPendientes }, { data: porRecibir }, { count: paraEntregar }, { count: urgentes }] = await Promise.all([
     supabase.from('turnos').select('id, inicio, fin, estado, sitio_id, sitios(id, nombre, lat, lng, radio_m, poligono, zona_horaria)')
       .eq('empleado_id', perfil.empleado_id).gte('fin', new Date(ahora.getTime() - 4 * 3600000).toISOString())
       .not('estado', 'in', '(cancelado,licencia)').order('inicio').limit(8),
@@ -28,6 +28,7 @@ export default async function InicioCampo() {
     supabase.from('recibos').select('id', { count: 'exact', head: true }).eq('empleado_id', perfil.empleado_id).eq('estado', 'publicado'),
     supabase.rpc('pedidos_por_recibir'),
     reparte ? supabase.from('pedidos').select('id', { count: 'exact', head: true }).in('estado', ['aprobado', 'parcial']) : Promise.resolve({ count: 0 }),
+    reparte ? supabase.from('pedidos').select('id', { count: 'exact', head: true }).in('estado', ['aprobado', 'parcial', 'en_camino']).lte('limite_entrega', ahora.toISOString()) : Promise.resolve({ count: 0 }),
   ]);
   const nRecibir = Array.isArray(porRecibir) ? porRecibir.length : 0;
   // Turno del momento: desde 2 h antes del inicio hasta 4 h después del fin (igual que el servidor)
@@ -68,10 +69,10 @@ export default async function InicioCampo() {
         </Link>
       )}
 
-      {!!paraEntregar && (
-        <Link href="/campo/pedidos" className="card card-hover flex items-center gap-3">
-          <span className="grid size-10 place-items-center rounded-xl bg-marca-50 text-marca-600 dark:bg-marca-400/10 dark:text-marca-300"><Truck className="size-5" /></span>
-          <span className="flex-1 text-sm"><span className="block font-medium">{paraEntregar === 1 ? '1 pedido para entregar' : `${paraEntregar} pedidos para entregar`}</span><span className="text-zinc-500">Aprobados por la oficina</span></span>
+      {!!(paraEntregar || urgentes) && (
+        <Link href="/campo/pedidos" className={`card card-hover flex items-center gap-3 ${urgentes ? 'ring-2 ring-red-500/70' : ''}`}>
+          <span className={`grid size-10 place-items-center rounded-xl ${urgentes ? 'bg-red-50 text-red-600 dark:bg-red-400/10 dark:text-red-300' : 'bg-marca-50 text-marca-600 dark:bg-marca-400/10 dark:text-marca-300'}`}><Truck className="size-5" /></span>
+          <span className="flex-1 text-sm"><span className="block font-medium">{paraEntregar === 1 ? '1 pedido para entregar' : `${paraEntregar} pedidos para entregar`}</span><span className={urgentes ? 'font-medium text-red-600' : 'text-zinc-500'}>{urgentes ? `${urgentes} urgente${urgentes === 1 ? '' : 's'}: pasó el plazo de reparto` : 'En proceso: elegí cuándo los llevás'}</span></span>
           <ChevronRight className="size-4 text-zinc-400" />
         </Link>
       )}

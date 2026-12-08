@@ -1,10 +1,11 @@
-import { CalendarClock, Inbox, MapPin, PackageCheck, PackageOpen, QrCode, Truck } from 'lucide-react';
+import { AlarmClock, CalendarClock, Inbox, MapPin, PackageCheck, PackageOpen, QrCode, Truck } from 'lucide-react';
 import { FormAccion } from '@/components/FormAccion';
 import { Firma } from '@/components/Firma';
 import { Badge, Estado, Vacio } from '@/components/ui';
-import { aprobarPedido, confirmarRecepcion, despacharPedido, rechazarPedido } from '@/app/panel/pedidos/actions';
+import { aprobarPedido, confirmarRecepcion, despacharPedido, fijarPlazoReparto, rechazarPedido } from '@/app/panel/pedidos/actions';
 import { requirePerfil } from '@/lib/auth';
-import { PLAZOS_ENTREGA, proximoPaso, textoEntrega } from '@/lib/domain/pedidos';
+import { estadoReparto, ETIQUETA_PEDIDO, PLAZOS_ENTREGA, proximoPaso, textoEntrega } from '@/lib/domain/pedidos';
+import { fechaLocal, sumarDias } from '@/lib/domain/tz';
 import { fecha, fechaHora, numero } from '@/lib/formato';
 import { createClient } from '@/lib/supabase/server';
 import { Carrito } from './Carrito';
@@ -31,11 +32,11 @@ export default async function PedidosCampo({ searchParams }: { searchParams: Pro
     pide ? supabase.from('materiales').select('id, codigo, nombre, unidad, categoria').eq('activo', true).order('nombre') : nada,
     supabase.from('empleado_sitios').select('sitios(id, nombre)').eq('empleado_id', perfil.empleado_id ?? ''),
     supabase.from('sitios').select('id, nombre').eq('activo', true).order('nombre'),
-    supabase.from('pedidos').select('id, numero, estado, created_at, motivo_rechazo, entrega_estimada, plazo_horas, recibido_en, modificado, sitios(nombre), pedido_items(cantidad, cantidad_aprobada, cantidad_entregada, agregado, materiales(nombre))').eq('creado_por', perfil.id).order('created_at', { ascending: false }).limit(20),
+    supabase.from('pedidos').select('id, numero, estado, created_at, motivo_rechazo, entrega_estimada, plazo_horas, limite_entrega, recibido_en, modificado, sitios(nombre), pedido_items(cantidad, cantidad_aprobada, cantidad_entregada, agregado, materiales(nombre))').eq('creado_por', perfil.id).order('created_at', { ascending: false }).limit(20),
     supabase.from('turnos').select('sitio_id').eq('empleado_id', perfil.empleado_id ?? '').lte('inicio', new Date(ahora + 2 * 3600000).toISOString()).gte('fin', new Date(ahora - 4 * 3600000).toISOString()).limit(1),
     aprueba ? supabase.from('pedidos').select('id, numero, prioridad, solicitante_nombre, observado, observado_motivo, sitios(nombre), pedido_items(id, cantidad, materiales(nombre, unidad))').eq('estado', 'pendiente').order('created_at') : nada,
     supabase.rpc('pedidos_por_recibir'),
-    reparte ? supabase.from('pedidos').select('id, numero, estado, prioridad, created_at, solicitante_nombre, entrega_estimada, plazo_horas, observaciones, sitios(nombre, direccion), pedido_items(id, cantidad, cantidad_aprobada, cantidad_entregada, materiales(nombre, unidad))').in('estado', ['pendiente', 'aprobado', 'parcial', 'en_camino']).order('entrega_estimada', { ascending: true, nullsFirst: false }).order('created_at').limit(60) : nada,
+    reparte ? supabase.from('pedidos').select('id, numero, estado, prioridad, created_at, solicitante_nombre, entrega_estimada, plazo_horas, limite_entrega, observaciones, sitios(nombre, direccion), pedido_items(id, cantidad, cantidad_aprobada, cantidad_entregada, materiales(nombre, unidad))').in('estado', ['pendiente', 'aprobado', 'parcial', 'en_camino']).order('entrega_estimada', { ascending: true, nullsFirst: false }).order('created_at').limit(60) : nada,
     reparte ? supabase.from('depositos').select('id, nombre').eq('activo', true) : nada,
   ]);
   const sitiosHab = (hab ?? []).map((h: any) => h.sitios).filter(Boolean) as { id: string; nombre: string }[];
@@ -44,8 +45,10 @@ export default async function PedidosCampo({ searchParams }: { searchParams: Pro
   if (qr && !opciones.some((s) => s.id === qr.id)) opciones.unshift(qr);
   const recibir = ((porRecibir.data ?? []) as PorRecibir[]);
   const reps = (repartos.data ?? []) as any[];
-  const paraEntregar = reps.filter((p) => p.estado === 'aprobado' || p.estado === 'parcial');
+  const urgencia = (p: any) => estadoReparto(p.estado, p.limite_entrega)?.horasRestantes ?? 1e9;
+  const paraEntregar = reps.filter((p) => p.estado === 'aprobado' || p.estado === 'parcial').sort((a, b) => urgencia(a) - urgencia(b));
   const enCamino = reps.filter((p) => p.estado === 'en_camino');
+  const hoyLocal = fechaLocal(new Date(), tz);
   const enRevision = reps.filter((p) => p.estado === 'pendiente');
 
   return (
@@ -79,18 +82,27 @@ export default async function PedidosCampo({ searchParams }: { searchParams: Pro
       {reparte && (
         <section className="space-y-3">
           <h2 className="flex items-center gap-2 text-base"><Truck className="size-4 text-marca-600" />Para entregar</h2>
-          {paraEntregar.length === 0 ? <Vacio icono={Truck}>No hay pedidos aprobados para entregar.</Vacio> : paraEntregar.map((p) => (
-            <FormAccion key={p.id} accion={despacharPedido} boton="Salgo a entregar" botonClase="btn-primario w-full" className="card space-y-3">
-              <input type="hidden" name="id" value={p.id} />
+          {paraEntregar.length === 0 ? <Vacio icono={Truck}>No hay pedidos en proceso para entregar.</Vacio> : paraEntregar.map((p) => (
+            <div key={p.id} className={`card space-y-3 ${estadoReparto(p.estado, p.limite_entrega)?.vencido ? 'ring-2 ring-red-500/70' : ''}`}>
               <div>
-                <div className="flex justify-between gap-2"><strong>#{p.numero} · {p.sitios?.nombre}</strong><Estado valor={p.estado} /></div>
+                <div className="flex justify-between gap-2"><strong>#{p.numero} · {p.sitios?.nombre}</strong><Estado valor={p.estado} etiquetas={ETIQUETA_PEDIDO} /></div>
                 {p.sitios?.direccion && <div className="muted flex items-center gap-1 text-xs"><MapPin className="size-3" />{p.sitios.direccion}</div>}
                 <div className="muted text-xs">Pidió {p.solicitante_nombre ?? '—'} · {fecha(p.created_at, tz)}</div>
-                <div className="mt-1 flex flex-wrap gap-1.5">
-                  <Badge tono="azul"><CalendarClock className="size-3" />Entrega {textoEntrega(p.entrega_estimada, p.plazo_horas)}</Badge>
-                  {(p.prioridad === 'urgente' || p.prioridad === 'alta') && <Badge tono="rojo">{p.prioridad}</Badge>}
-                </div>
+                <PlazoReparto p={p} />
               </div>
+            <FormAccion accion={fijarPlazoReparto} boton="Guardar" botonClase="btn-secundario" className="flex items-end gap-2 rounded-xl bg-zinc-50 p-2 dark:bg-white/5">
+              <input type="hidden" name="id" value={p.id} />
+              <div className="flex-1">
+                <label className="flex items-center gap-1"><AlarmClock className="size-3.5" />¿Cuándo lo llevás?</label>
+                <select name="plazo" defaultValue={p.plazo_horas ? String(p.plazo_horas) : ''} className="input">
+                  <option value="">Elegir fecha →</option>
+                  {PLAZOS_ENTREGA.filter((x) => { const r = estadoReparto(p.estado, p.limite_entrega); return !r || r.vencido || x.horas <= Math.max(24, r.horasRestantes + 24); }).map((x) => <option key={x.horas} value={x.horas}>En {x.etiqueta}</option>)}
+                </select>
+              </div>
+              <input type="date" name="fecha" min={hoyLocal} max={p.limite_entrega ? fechaLocal(new Date(p.limite_entrega), tz) : sumarDias(hoyLocal, 7)} defaultValue={p.plazo_horas ? '' : p.entrega_estimada ?? ''} className="input w-36" aria-label="Fecha de entrega" />
+            </FormAccion>
+            <FormAccion accion={despacharPedido} boton="Salgo a entregar" botonClase="btn-primario w-full" className="space-y-3">
+              <input type="hidden" name="id" value={p.id} />
               {p.observaciones && <p className="text-sm">“{p.observaciones}”</p>}
               <ul className="divide-y divide-zinc-100 text-sm dark:divide-white/5">
                 {(p.pedido_items as any[]).filter((i) => Number(i.cantidad_aprobada ?? i.cantidad) > 0).map((i) => {
@@ -105,11 +117,15 @@ export default async function PedidosCampo({ searchParams }: { searchParams: Pro
               </ul>
               <div><label>Sale del depósito</label><select name="deposito_id" className="input">{(depositos ?? []).map((d: any) => <option key={d.id} value={d.id}>{d.nombre}</option>)}</select></div>
             </FormAccion>
+            </div>
           ))}
           {enCamino.length > 0 && (
             <div className="card space-y-2 text-sm">
               <div className="font-medium">En camino · esperando la firma del sitio</div>
-              {enCamino.map((p) => <div key={p.id} className="flex justify-between gap-2"><span>#{p.numero} · {p.sitios?.nombre}</span><span className="muted text-xs">{p.solicitante_nombre}</span></div>)}
+              {enCamino.map((p) => {
+                const r = estadoReparto(p.estado, p.limite_entrega);
+                return <div key={p.id} className="flex justify-between gap-2"><span>#{p.numero} · {p.sitios?.nombre}</span><span className={`text-xs ${r?.vencido ? 'font-medium text-red-600' : 'muted'}`}>{r?.vencido ? 'Urgente: vencido' : p.solicitante_nombre}</span></div>;
+              })}
             </div>
           )}
           {enRevision.length > 0 && (
@@ -163,7 +179,7 @@ export default async function PedidosCampo({ searchParams }: { searchParams: Pro
             <ul className="space-y-2">
               {mios!.map((p: any) => (
                 <li key={p.id} className="card text-sm">
-                  <div className="flex justify-between gap-2"><strong>#{p.numero} · {p.sitios?.nombre}</strong><Estado valor={p.estado} /></div>
+                  <div className="flex justify-between gap-2"><strong>#{p.numero} · {p.sitios?.nombre}</strong><Estado valor={p.estado} etiquetas={ETIQUETA_PEDIDO} /></div>
                   <div className="muted text-xs">
                     Pedido {fecha(p.created_at, tz)}
                     {['aprobado', 'parcial', 'en_camino'].includes(p.estado) && ` · llega ${textoEntrega(p.entrega_estimada, p.plazo_horas)}`}
@@ -180,6 +196,18 @@ export default async function PedidosCampo({ searchParams }: { searchParams: Pro
           )}
         </section>
       )}
+    </div>
+  );
+}
+
+/** Fecha elegida y plazo máximo de reparto (7 días desde que se aprobó). */
+function PlazoReparto({ p }: { p: any }) {
+  const r = estadoReparto(p.estado, p.limite_entrega);
+  return (
+    <div className="mt-1 flex flex-wrap gap-1.5">
+      <Badge tono={p.entrega_estimada ? 'azul' : 'gris'}><CalendarClock className="size-3" />{p.entrega_estimada ? `Lo llevás ${textoEntrega(p.entrega_estimada, p.plazo_horas)}` : 'Sin fecha: elegí cuándo lo llevás'}</Badge>
+      {r && <Badge tono={r.vencido ? 'rojo' : r.porVencer ? 'ambar' : 'gris'}><AlarmClock className="size-3" />{r.texto}</Badge>}
+      {!r?.vencido && (p.prioridad === 'urgente' || p.prioridad === 'alta') && <Badge tono="rojo">{p.prioridad}</Badge>}
     </div>
   );
 }

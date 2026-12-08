@@ -151,3 +151,17 @@ export async function confirmarRecepcion(_: R | null, fd: FormData): Promise<R> 
     return { ok: false, error: errorDe(e) };
   }
 }
+
+/** El repartidor elige cuándo lleva el pedido (24/48/72 hs… o una fecha), dentro del plazo máximo. */
+export async function fijarPlazoReparto(_: R | null, fd: FormData): Promise<R> {
+  await requirePermiso('pedidos.entregar');
+  const p = leer(z.object({ id: id('Pedido inválido'), plazo: z.string().max(10).optional().transform((v) => v ?? ''), fecha: fechaOpc() }), fd);
+  if (!p.ok) return p;
+  const horas = /^\d+$/.test(p.data.plazo) ? Number(p.data.plazo) : null;
+  if (!horas && !p.data.fecha) return { ok: false, error: 'Elegí cuándo lo llevás' };
+  const supabase = await createClient();
+  const { error } = await supabase.rpc('fijar_plazo_reparto', { p_pedido: p.data.id, p_plazo_horas: horas, p_fecha: horas ? null : p.data.fecha });
+  if (error) return { ok: false, error: errorDe(error) };
+  refrescar();
+  return { ok: true, mensaje: 'Fecha de entrega guardada: se avisó a quien lo pidió' };
+}
