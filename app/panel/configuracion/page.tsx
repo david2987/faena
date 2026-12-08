@@ -126,6 +126,8 @@ export default async function Configuracion() {
           <Chk k="permitir_fuera_geocerca" l="Permitir fuera de geocerca (queda observado)" /><Chk k="stock_permite_negativo" l="Permitir stock negativo" />
           <Num k="precision_max_m" l="Precisión GPS máxima (m)" /><Num k="ventana_sin_senal_h" l="Ventana sin señal (h)" ayuda="Fichajes sin señal hasta este atraso quedan observados para revisar (defecto 72 h)" />
           <Num k="reclamos_limite_hora" l="Límite de reclamos QR / hora (defecto)" />
+          <div><label>Tolerancia de pedidos (%)</label><input name="pedidos_tolerancia_pct" type="number" step="any" min={0} defaultValue={c.pedidos_tolerancia_pct ?? 20} className="input" />
+            <p className="mt-1 text-xs text-zinc-500">Un pedido queda observado si con él el sitio recibe en el mes más que su promedio de los 3 meses anteriores más este %.</p></div>
         </div>
       </FormAccion>
 

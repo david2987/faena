@@ -64,7 +64,7 @@ const TONO_ESTADO: Record<string, keyof typeof TONOS> = {
   valido: 'verde', observado: 'ambar', rechazado: 'rojo',
   planificado: 'gris', en_curso: 'azul', completado: 'verde', ausente: 'rojo', licencia: 'violeta', cancelado: 'gris',
   abierta: 'rojo', cubierta: 'verde', sin_cubrir: 'rojo', justificada: 'gris',
-  pendiente: 'ambar', aprobada: 'verde', rechazada: 'rojo', aprobado: 'azul', parcial: 'ambar', entregado: 'verde',
+  pendiente: 'ambar', aprobada: 'verde', rechazada: 'rojo', aprobado: 'azul', parcial: 'ambar', entregado: 'verde', en_camino: 'violeta',
   borrador: 'gris', validada: 'verde', emitida: 'azul', recibida: 'verde', anulada: 'gris',
   abierto: 'rojo', en_proceso: 'ambar', resuelto: 'verde', fuera_alcance: 'gris', cerrado: 'verde',
   enviada: 'azul', aceptada: 'verde',

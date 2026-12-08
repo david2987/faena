@@ -1,7 +1,7 @@
 /**
  * Catálogo de permisos y roles de fábrica de Jornix.
  * Fuente única en TypeScript; espejado en supabase/migrations/0009_permisos.sql
- * y en crear_roles_por_defecto() (0008_sistema.sql).
+ * y en crear_roles_por_defecto() (última versión: 0019_pedidos_reparto.sql).
  */
 
 export const MODULOS = [
@@ -134,6 +134,10 @@ export const ROLES_POR_DEFECTO: RolPorDefecto[] = [
   {
     clave: 'operario', nombre: 'Operario', superficie: 'campo', alcance: 'propio',
     permisos: ['fichaje.marcar', 'checklists.ejecutar', 'pedidos.crear', 'licencias.solicitar', 'recibos.firmar'],
+  },
+  {
+    clave: 'repartidor', nombre: 'Repartidor', superficie: 'campo', alcance: 'empresa',
+    permisos: ['pedidos.ver', 'pedidos.entregar', 'fichaje.marcar', 'recibos.firmar'],
   },
   { clave: 'cliente', nombre: 'Cliente', superficie: 'portal', alcance: 'propio', permisos: ['reclamos.ver'] },
 ];

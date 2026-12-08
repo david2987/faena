@@ -2,6 +2,7 @@ import { LogoEmpresa } from '@/components/Logo';
 import { notFound } from 'next/navigation';
 import QRCode from 'qrcode';
 import { FormAccion } from '@/components/FormAccion';
+import { HistorialPedidos } from '@/components/HistorialPedidos';
 import { Imprimir } from '@/components/Imprimir';
 import { Badge, Encabezado } from '@/components/ui';
 import { requirePermiso } from '@/lib/auth';
@@ -66,6 +67,8 @@ export default async function Sitio({ params }: { params: Promise<{ id: string }
           </FormAccion>
         </div>
       </div>
+
+      <div className="no-print"><HistorialPedidos perfil={perfil} sitioId={id} /></div>
 
       <div className="no-print card"><h2 className="mb-2">Novedades del sitio (bitácora)</h2>
         {(novedades ?? []).length === 0 ? <p className="muted">Sin novedades.</p> : (

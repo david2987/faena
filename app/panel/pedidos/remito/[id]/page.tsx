@@ -11,10 +11,11 @@ export default async function Remito({ params }: { params: Promise<{ id: string 
   const { id } = await params;
   const supabase = await createClient();
   const { data: e } = await supabase.from('entregas')
-    .select('*, depositos(nombre), pedidos(numero, sitios(nombre, direccion, clientes(nombre))), entrega_items(cantidad, materiales(codigo, nombre, unidad))')
+    .select('*, depositos(nombre), pedidos(numero, solicitante_nombre, sitios(nombre, direccion, clientes(nombre))), entrega_items(cantidad, cantidad_recibida, materiales(codigo, nombre, unidad))')
     .eq('id', id).maybeSingle();
   if (!e) notFound();
-  const firmas = await urlsFirmadas([e.firma_path]);
+  const firmaPath = e.firma_recepcion_path ?? e.firma_path;
+  const firmas = await urlsFirmadas([firmaPath]);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const p = e.pedidos as any;
   return (
@@ -30,13 +31,19 @@ export default async function Remito({ params }: { params: Promise<{ id: string 
           {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
           <div><div className="muted">Cliente</div>{p?.sitios?.clientes?.nombre ?? '—'}<div className="muted">Pedido #{p?.numero} · Depósito {(e.depositos as any)?.nombre}</div></div>
         </div>
-        <table><thead><tr><th>Código</th><th>Material</th><th className="text-right">Cantidad</th></tr></thead><tbody>
+        <table><thead><tr><th>Código</th><th>Material</th><th className="text-right">Cantidad</th><th className="text-right">Recibido</th></tr></thead><tbody>
           {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-          {(e.entrega_items ?? []).map((i: any, k: number) => <tr key={k}><td>{i.materiales?.codigo}</td><td>{i.materiales?.nombre}</td><td className="text-right">{numero(i.cantidad, 2)} {i.materiales?.unidad}</td></tr>)}
+          {(e.entrega_items ?? []).map((i: any, k: number) => <tr key={k}><td>{i.materiales?.codigo}</td><td>{i.materiales?.nombre}</td><td className="text-right">{numero(i.cantidad, 2)} {i.materiales?.unidad}</td><td className="text-right">{i.cantidad_recibida == null ? '—' : numero(i.cantidad_recibida, 2)}</td></tr>)}
         </tbody></table>
         <div className="flex items-end justify-between pt-8">
-          <div className="text-sm"><div className="muted">Recibió</div><div className="font-medium">{e.recibe_nombre}</div></div>
-          {e.firma_path && firmas[e.firma_path] && <img src={firmas[e.firma_path]} alt="Firma" className="h-24 border-b" />}
+          <div className="text-sm">
+            {e.estado === 'en_camino' ? <div className="font-medium">En camino · falta la firma del sitio</div> : <>
+              <div className="muted">Recibió</div><div className="font-medium">{e.recibe_nombre ?? '—'}</div>
+              {e.recibido_en && <div className="muted">el {fechaHora(e.recibido_en, perfil.empresa.zona_horaria)}{e.recepcion_conforme === false ? ' · con diferencias' : ''}</div>}
+              {e.recepcion_observaciones && <div className="muted">“{e.recepcion_observaciones}”</div>}
+            </>}
+          </div>
+          {firmaPath && firmas[firmaPath] && <img src={firmas[firmaPath]} alt="Firma" className="h-24 border-b" />}
         </div>
       </div>
     </div>

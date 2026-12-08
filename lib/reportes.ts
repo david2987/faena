@@ -380,36 +380,116 @@ const EJECUTORES: Record<string, Ejecutor> = {
   },
 
   'pedidos-sitio': async (c) => {
-    let q = c.sb.from('pedidos').select('sitio_id, estado, prioridad, created_at, aprobado_en, sitios(nombre)').gte('created_at', c.r.desde).lt('created_at', c.r.hasta);
+    let q = c.sb.from('pedidos').select('sitio_id, estado, prioridad, observado, created_at, aprobado_en, recibido_en, sitios(nombre)').gte('created_at', c.r.desde).lt('created_at', c.r.hasta);
     if (c.sitioId) q = q.eq('sitio_id', c.sitioId);
     const ps = datos(await q, 'pedidos') as any[];
-    const g = agrupar(ps, (x) => x.sitio_id, (x) => ({ sitio: x.sitios?.nombre ?? '—', pedidos: 0, pendientes: 0, en_curso: 0, entregados: 0, rechazados: 0, urgentes: 0, t: [] as number[] }),
+    const g = agrupar(ps, (x) => x.sitio_id, (x) => ({ sitio: x.sitios?.nombre ?? '—', pedidos: 0, pendientes: 0, en_curso: 0, entregados: 0, rechazados: 0, observados: 0, urgentes: 0, t: [] as number[], te: [] as number[] }),
       (a, x) => {
         a.pedidos++;
         if (x.estado === 'pendiente') a.pendientes++;
-        else if (x.estado === 'aprobado' || x.estado === 'parcial') a.en_curso++;
+        else if (x.estado === 'aprobado' || x.estado === 'parcial' || x.estado === 'en_camino') a.en_curso++;
         else if (x.estado === 'entregado') a.entregados++;
         else a.rechazados++;
+        if (x.observado) a.observados++;
         if (x.prioridad === 'urgente' || x.prioridad === 'alta') a.urgentes++;
         const h = horasEntre(x.created_at, x.aprobado_en);
         if (h != null) a.t.push(h);
+        const he = horasEntre(x.created_at, x.recibido_en);
+        if (he != null) a.te.push(he);
       });
-    const filas = [...g.values()].map(({ t, ...a }) => ({ ...a, aprobacion: n1(promedio(t)) })).sort((a, b) => b.pedidos - a.pedidos);
+    const filas = [...g.values()].map(({ t, te, ...a }) => ({ ...a, aprobacion: n1(promedio(t)), entrega: n1(promedio(te)) })).sort((a, b) => b.pedidos - a.pedidos);
     const pend = ps.filter((x) => x.estado === 'pendiente').length;
+    const obs = ps.filter((x) => x.observado).length;
     return {
       columnas: [
         { clave: 'sitio', titulo: 'Sitio', ancho: 26 }, { clave: 'pedidos', titulo: 'Pedidos', tipo: 'entero', barra: true },
-        { clave: 'pendientes', titulo: 'Pendientes', tipo: 'entero' }, { clave: 'en_curso', titulo: 'Aprobados / parciales', tipo: 'entero' },
+        { clave: 'pendientes', titulo: 'Pendientes', tipo: 'entero' }, { clave: 'en_curso', titulo: 'Aprobados / en camino', tipo: 'entero' },
         { clave: 'entregados', titulo: 'Entregados', tipo: 'entero' }, { clave: 'rechazados', titulo: 'Rechazados / cancelados', tipo: 'entero' },
-        { clave: 'urgentes', titulo: 'Alta / urgente', tipo: 'entero' }, { clave: 'aprobacion', titulo: 'Demora media de aprobación', tipo: 'horas' },
+        { clave: 'observados', titulo: 'Observados', tipo: 'entero' }, { clave: 'urgentes', titulo: 'Alta / urgente', tipo: 'entero' },
+        { clave: 'aprobacion', titulo: 'Demora media de aprobación', tipo: 'horas' }, { clave: 'entrega', titulo: 'Demora hasta la firma', tipo: 'horas' },
       ],
       filas,
       kpis: [
         { etiqueta: 'Pedidos', valor: numero(ps.length) },
         { etiqueta: 'Pendientes', valor: numero(pend), tono: pend ? 'alerta' : 'ok' },
-        { etiqueta: 'Entregados', valor: fmtPct(pct(ps.filter((x) => x.estado === 'entregado').length, ps.length)) },
+        { etiqueta: 'Observados', valor: numero(obs), detalle: 'Más que los 3 meses anteriores', tono: obs ? 'alerta' : 'ok' },
         { etiqueta: 'Demora de aprobación', valor: fmtH(n1(promedio(ps.map((x) => horasEntre(x.created_at, x.aprobado_en)).filter((h): h is number => h != null)))) },
       ],
+    };
+  },
+
+  'pedidos-persona': async (c) => {
+    let q = c.sb.from('pedidos').select('id, empleado_id, solicitante_nombre, sitio_id, estado, observado, pedido_items(cantidad, cantidad_entregada, materiales(costo_unitario)), entregas(recepcion_conforme)')
+      .gte('created_at', c.r.desde).lt('created_at', c.r.hasta);
+    if (c.sitioId) q = q.eq('sitio_id', c.sitioId);
+    const ps = datos(await q, 'pedidos') as any[];
+    const g = agrupar(ps, (x) => x.empleado_id ?? x.solicitante_nombre ?? '-', (x) => ({ persona: x.solicitante_nombre ?? 'Sin nombre', pedidos: 0, items: 0, entregados: 0, rechazados: 0, observados: 0, diferencias: 0, valor: 0, sitios: new Set<string>() }),
+      (a, x) => {
+        a.pedidos++;
+        a.items += (x.pedido_items ?? []).length;
+        if (x.estado === 'entregado') a.entregados++;
+        if (x.estado === 'rechazado' || x.estado === 'cancelado') a.rechazados++;
+        if (x.observado) a.observados++;
+        if ((x.entregas ?? []).some((e: any) => e.recepcion_conforme === false)) a.diferencias++;
+        a.valor += (x.pedido_items ?? []).reduce((s: number, i: any) => s + Number(i.cantidad_entregada) * Number(i.materiales?.costo_unitario ?? 0), 0);
+        a.sitios.add(x.sitio_id);
+      });
+    const filas = [...g.values()].map(({ sitios, ...a }) => ({ ...a, valor: Math.round(a.valor), sitios: sitios.size })).sort((a, b) => b.valor - a.valor || b.pedidos - a.pedidos);
+    const tot = filas.reduce((a, x) => a + x.valor, 0);
+    return {
+      columnas: [
+        { clave: 'persona', titulo: 'Persona', ancho: 26 }, { clave: 'pedidos', titulo: 'Pedidos', tipo: 'entero', barra: true },
+        { clave: 'items', titulo: 'Ítems', tipo: 'entero' }, { clave: 'entregados', titulo: 'Entregados', tipo: 'entero' },
+        { clave: 'rechazados', titulo: 'Rechazados / cancelados', tipo: 'entero' }, { clave: 'observados', titulo: 'Observados', tipo: 'entero' },
+        { clave: 'diferencias', titulo: 'Recibidos con diferencias', tipo: 'entero' }, { clave: 'sitios', titulo: 'Sitios', tipo: 'entero' },
+        { clave: 'valor', titulo: 'Valorizado entregado', tipo: 'dinero' },
+      ],
+      filas,
+      kpis: [
+        { etiqueta: 'Personas que pidieron', valor: numero(filas.length) },
+        { etiqueta: 'Pedidos', valor: numero(ps.length) },
+        { etiqueta: 'Valorizado entregado', valor: dinero(tot, c.m) },
+        { etiqueta: 'Más pidió', valor: filas[0]?.persona ?? '—' },
+      ],
+      nota: 'Valorizado a costo actual del catálogo.',
+    };
+  },
+
+  'gasto-servicio': async (c) => {
+    const ini = new Date(c.r.desde);
+    const antes = new Date(Date.UTC(ini.getUTCFullYear(), ini.getUTCMonth() - 3, ini.getUTCDate(), ini.getUTCHours(), ini.getUTCMinutes())).toISOString();
+    let qm = c.sb.from('stock_movimientos').select('sitio_id, cantidad, costo_unitario, created_at, sitios(nombre)').eq('tipo', 'consumo').gte('created_at', antes).lt('created_at', c.r.hasta);
+    let qp = c.sb.from('pedidos').select('sitio_id, observado').gte('created_at', c.r.desde).lt('created_at', c.r.hasta);
+    if (c.sitioId) { qm = qm.eq('sitio_id', c.sitioId); qp = qp.eq('sitio_id', c.sitioId); }
+    const [m, p] = await Promise.all([qm, qp]);
+    const ms = datos(m, 'consumos') as any[];
+    const obs = new Map<string, number>();
+    for (const x of datos(p, 'pedidos') as any[]) if (x.observado) obs.set(x.sitio_id, (obs.get(x.sitio_id) ?? 0) + 1);
+    const g = agrupar(ms.filter((x) => x.sitio_id), (x) => x.sitio_id, (x) => ({ sitio: x.sitios?.nombre ?? '—', gasto: 0, previo: 0 }),
+      (a, x) => {
+        const v = Number(x.cantidad) * Number(x.costo_unitario ?? 0);
+        if (Date.parse(x.created_at) >= Date.parse(c.r.desde)) a.gasto += v; else a.previo += v;
+      });
+    const filas = [...g.entries()].map(([id, a]) => {
+      const prom = a.previo / 3;
+      return { sitio: a.sitio, gasto: Math.round(a.gasto), promedio: Math.round(prom), variacion: prom > 0 ? n1(((a.gasto - prom) / prom) * 100) : null, observados: obs.get(id) ?? 0 };
+    }).filter((x) => x.gasto || x.promedio).sort((a, b) => b.gasto - a.gasto);
+    const tot = filas.reduce((a, x) => a + x.gasto, 0), totP = filas.reduce((a, x) => a + x.promedio, 0);
+    const arriba = filas.filter((x) => (x.variacion ?? 0) > 20).length;
+    return {
+      columnas: [
+        { clave: 'sitio', titulo: 'Servicio / sitio', ancho: 26 }, { clave: 'gasto', titulo: 'Gasto del período', tipo: 'dinero', barra: true },
+        { clave: 'promedio', titulo: 'Promedio mensual 3 meses anteriores', tipo: 'dinero' }, { clave: 'variacion', titulo: 'Variación', tipo: 'pct' },
+        { clave: 'observados', titulo: 'Pedidos observados', tipo: 'entero' },
+      ],
+      filas,
+      kpis: [
+        { etiqueta: 'Gasto del período', valor: dinero(tot, c.m) },
+        { etiqueta: 'Promedio mensual anterior', valor: dinero(totP, c.m) },
+        { etiqueta: 'Servicios más de 20 % arriba', valor: numero(arriba), tono: arriba ? 'alerta' : 'ok' },
+        { etiqueta: 'Mayor gasto', valor: filas[0]?.sitio ?? '—' },
+      ],
+      nota: 'Para comparar parejo, elegí un mes completo como período. Valorizado al costo de cada entrega.',
     };
   },
 

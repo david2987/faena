@@ -1,4 +1,4 @@
-import { AlertTriangle, Camera, Fingerprint, MapPin, MessageSquareWarning, QrCode } from 'lucide-react';
+import { AlertTriangle, Camera, Fingerprint, MapPin, MessageSquareWarning, PackageCheck, QrCode } from 'lucide-react';
 import Link from 'next/link';
 import { Fichar, type Sitio } from '@/app/campo/(app)/Fichar';
 import { SyncCola } from '@/app/campo/(app)/SyncCola';
@@ -114,6 +114,12 @@ async function FicharEnSitio({ token, sitio, empleadoId, perfil }: {
         <Fichar ultimo={(ultimo?.tipo as never) ?? null} sitioTurno={null} sitios={[sitio]} empresaId={perfil.empresa_id}
           precisionMax={c.precision_max_m ?? 100} selfieModo={modoSelfie(c)} exigirQr={!!c.exigir_qr} qr={{ token, sitio }} />
         {ultimo && <p className="text-center text-xs text-zinc-500">Último fichaje: {String(ultimo.tipo).replace('_', ' ')} a las {hora(ultimo.hora, perfil.empresa.zona_horaria)}</p>}
+        {perfil.permisos.has('pedidos.crear') && (
+          <Link href={`/campo/pedidos?sitio=${sitio.id}`} className="card card-hover flex items-center gap-3 text-sm">
+            <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-marca-50 text-marca-600 dark:bg-marca-400/10 dark:text-marca-300"><PackageCheck className="size-5" /></span>
+            <span><span className="block font-medium">Pedir materiales para {sitio.nombre}</span><span className="text-zinc-500">Armá el listado y le llega a la oficina</span></span>
+          </Link>
+        )}
         <div className="flex justify-center gap-4 text-sm">
           <Link href="/campo" className="enlace">Ir a la app</Link>
           <Link href={`/r/${token}?reclamo=1`} className="enlace">Reportar un problema en este sitio</Link>

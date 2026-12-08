@@ -31,6 +31,8 @@ export interface ConfigEmpresa {
   presupuesto_anticipo_pct?: number;
   presupuesto_validez_dias?: number;
   presupuesto_forma_pago?: string;
+  /** Pedidos: % por encima del promedio de 3 meses que se tolera antes de observar (defecto 20). */
+  pedidos_tolerancia_pct?: number;
   /** La Dirección ocultó la tarjeta de primeros pasos del panel. */
   onboarding_oculto?: boolean;
 }

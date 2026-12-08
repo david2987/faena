@@ -42,7 +42,7 @@ export const ETIQUETA_ESTADO: Record<string, string> = {
   valido: 'Válido', observado: 'Observado', rechazado: 'Rechazado',
   planificado: 'Planificado', en_curso: 'En curso', completado: 'Completado', ausente: 'Ausente', licencia: 'Licencia', cancelado: 'Cancelado',
   abierta: 'Abierta', cubierta: 'Cubierta', sin_cubrir: 'Sin cubrir', justificada: 'Justificada',
-  pendiente: 'Pendiente', aprobada: 'Aprobada', rechazada: 'Rechazada', aprobado: 'Aprobado', parcial: 'Parcial', entregado: 'Entregado',
+  pendiente: 'Pendiente', aprobada: 'Aprobada', rechazada: 'Rechazada', aprobado: 'Aprobado', parcial: 'Parcial', entregado: 'Entregado', en_camino: 'En camino',
   borrador: 'Borrador', validada: 'Validada', emitida: 'Emitida', recibida: 'Recibida', anulada: 'Anulada',
   abierto: 'Abierto', en_proceso: 'En proceso', resuelto: 'Resuelto', fuera_alcance: 'Fuera de alcance', cerrado: 'Cerrado',
   enviada: 'Enviada', aceptada: 'Aceptada',

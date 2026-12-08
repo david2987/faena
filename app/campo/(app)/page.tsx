@@ -1,4 +1,4 @@
-import { CalendarClock, CalendarOff, ChevronRight, FileSignature, History, MapPin, UserX } from 'lucide-react';
+import { CalendarClock, CalendarOff, ChevronRight, FileSignature, History, MapPin, PackageOpen, Truck, UserX } from 'lucide-react';
 import Link from 'next/link';
 import { Estado } from '@/components/ui';
 import { requirePerfil } from '@/lib/auth';
@@ -16,7 +16,8 @@ export default async function InicioCampo() {
   const supabase = await createClient();
   const tz = perfil.empresa.zona_horaria;
   const ahora = new Date();
-  const [{ data: turnos }, { data: habilitados }, { data: todos }, { data: ultimos }, { count: recibosPendientes }] = await Promise.all([
+  const reparte = perfil.permisos.has('pedidos.entregar');
+  const [{ data: turnos }, { data: habilitados }, { data: todos }, { data: ultimos }, { count: recibosPendientes }, { data: porRecibir }, { count: paraEntregar }] = await Promise.all([
     supabase.from('turnos').select('id, inicio, fin, estado, sitio_id, sitios(id, nombre, lat, lng, radio_m, poligono, zona_horaria)')
       .eq('empleado_id', perfil.empleado_id).gte('fin', new Date(ahora.getTime() - 4 * 3600000).toISOString())
       .not('estado', 'in', '(cancelado,licencia)').order('inicio').limit(8),
@@ -25,7 +26,10 @@ export default async function InicioCampo() {
     supabase.from('fichajes').select('tipo, hora, estado').eq('empleado_id', perfil.empleado_id).neq('estado', 'rechazado')
       .gte('hora', new Date(ahora.getTime() - 18 * 3600000).toISOString()).order('hora', { ascending: false }).limit(1),
     supabase.from('recibos').select('id', { count: 'exact', head: true }).eq('empleado_id', perfil.empleado_id).eq('estado', 'publicado'),
+    supabase.rpc('pedidos_por_recibir'),
+    reparte ? supabase.from('pedidos').select('id', { count: 'exact', head: true }).in('estado', ['aprobado', 'parcial']) : Promise.resolve({ count: 0 }),
   ]);
+  const nRecibir = Array.isArray(porRecibir) ? porRecibir.length : 0;
   // Turno del momento: desde 2 h antes del inicio hasta 4 h después del fin (igual que el servidor)
   const actual = (turnos ?? []).find((t) => ahora.getTime() >= Date.parse(t.inicio) - 2 * 3600000 && ahora.getTime() <= Date.parse(t.fin) + 4 * 3600000);
   const proximos = (turnos ?? []).filter((t) => t !== actual && Date.parse(t.inicio) > ahora.getTime()).slice(0, 5);
@@ -52,6 +56,22 @@ export default async function InicioCampo() {
         <Link href="/campo/recibos" className="card card-hover flex items-center gap-3 ring-2 ring-amber-400/60">
           <span className="grid size-10 place-items-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-400/10 dark:text-amber-300"><FileSignature className="size-5" /></span>
           <span className="flex-1 text-sm"><span className="block font-medium">{recibosPendientes === 1 ? 'Tenés un recibo para firmar' : `Tenés ${recibosPendientes} recibos para firmar`}</span><span className="text-zinc-500">Revisalo y firmalo desde el celular</span></span>
+          <ChevronRight className="size-4 text-zinc-400" />
+        </Link>
+      )}
+
+      {nRecibir > 0 && (
+        <Link href="/campo/pedidos" className="card card-hover flex items-center gap-3 ring-2 ring-violet-400/60">
+          <span className="grid size-10 place-items-center rounded-xl bg-violet-50 text-violet-600 dark:bg-violet-400/10 dark:text-violet-300"><PackageOpen className="size-5" /></span>
+          <span className="flex-1 text-sm"><span className="block font-medium">{nRecibir === 1 ? 'Llegó un pedido' : `Llegaron ${nRecibir} pedidos`}</span><span className="text-zinc-500">Controlá lo que te dejaron y firmá la recepción</span></span>
+          <ChevronRight className="size-4 text-zinc-400" />
+        </Link>
+      )}
+
+      {!!paraEntregar && (
+        <Link href="/campo/pedidos" className="card card-hover flex items-center gap-3">
+          <span className="grid size-10 place-items-center rounded-xl bg-marca-50 text-marca-600 dark:bg-marca-400/10 dark:text-marca-300"><Truck className="size-5" /></span>
+          <span className="flex-1 text-sm"><span className="block font-medium">{paraEntregar === 1 ? '1 pedido para entregar' : `${paraEntregar} pedidos para entregar`}</span><span className="text-zinc-500">Aprobados por la oficina</span></span>
           <ChevronRight className="size-4 text-zinc-400" />
         </Link>
       )}

@@ -1,6 +1,6 @@
 # Jornix · Estado de implementación
 
-Última actualización: 2026-12-07.
+Última actualización: 2026-12-08.
 
 Leyenda: ✅ implementado · 🟡 implementado sin verificar contra una base real · ⏳ pendiente
 
@@ -8,7 +8,7 @@ Leyenda: ✅ implementado · 🟡 implementado sin verificar contra una base rea
 > punta a punta sobre PostgreSQL 17 (PGlite) con los esquemas `auth` y `storage` de Supabase
 > simulados, incluida la RLS con un usuario de Dirección y un supervisor con alcance de zona.
 > Falta correrlas en el proyecto Supabase real (pg_cron, Realtime y Storage reales).
-> La lógica de dominio en TypeScript sí está verificada (Vitest, 122 tests, incluidos los de aislamiento entre empresas y de planes sobre PGlite) y el build de
+> La lógica de dominio en TypeScript sí está verificada (Vitest, 170 tests, incluidos los de aislamiento entre empresas, planes, cobertura y pedidos sobre PGlite) y el build de
 > Next.js compila sin errores de tipos.
 
 ## Por módulo
@@ -21,14 +21,14 @@ Leyenda: ✅ implementado · 🟡 implementado sin verificar contra una base rea
 | Horas | — (cálculo en `lib/domain/horas.ts`) | Horas por período | Mis horas | ✅ dominio / 🟡 UI |
 | Prenómina | prenominas, ítems congelados al validar | Generar, ajustar, validar, Excel | — | 🟡 |
 | Personal | empleados, documentos, sitios habilitados | ABM, ficha, alta de acceso de campo (celular + PIN) | — | 🟡 |
-| Materiales y stock | movimientos inmutables, stock no negativo, pedidos, entregas, OC, recepciones | Pedidos, remito, stock, catálogo, compras | Pedir materiales, aprobar (supervisor) | 🟡 |
+| Materiales y stock | movimientos inmutables, stock no negativo, pedidos con reparto y recepción firmada, control contra 3 meses, OC, recepciones | Pedidos (aprobar con cambios y plazo, observados, despacho, remitos con firma), historial por persona y por sitio, stock, catálogo, compras | Pedir desde el QR del sitio, recibir y firmar, repartos (rol Repartidor), aprobar (supervisor), avisos | 🟡 |
 | Checklists | plantillas, tareas, ejecuciones | Plantillas con carga rápida | Ejecutar con fotos (offline) | 🟡 |
 | Recorridos | puntos, cierre con firma, congelado | Recorridos + informe imprimible | Recorridos | 🟡 |
 | Reclamos | QR público con límite por hora, dos relojes | Bandeja, respuesta, métricas | — | 🟡 |
 | Portal de cliente | RLS por `cliente_id` | — | `/portal`: reclamos y alta | 🟡 |
 | Comercial | parámetros versionados, cotizaciones, prospectos | Cotizador, propuesta PDF, embudo | — | 🟡 |
 | Recibos y firma | `recibos`, funciones de preparar/publicar/firmar/aprobar/reemitir, constancia inmutable, recordatorio pg_cron | Recibos y firmas por prenómina, PDF en lote, OK de RRHH, reporte de firmas | Mis recibos, firma + PIN, conforme o en disconformidad | ✅ |
-| Reportes | — (lectura con RLS) | Catálogo de 19 reportes por área y permiso, período, sitio, indicadores, Excel y PDF | — | ✅ |
+| Reportes | — (lectura con RLS) | Catálogo de 21 reportes por área y permiso, período, sitio, indicadores, Excel y PDF | — | ✅ |
 | Sistema | roles, permisos, auditoría, notificaciones, realtime | Usuarios y roles, auditoría, configuración | — | 🟡 |
 
 ## Correcciones
@@ -87,10 +87,27 @@ Leyenda: ✅ implementado · 🟡 implementado sin verificar contra una base rea
   - Logo por empresa (panel, login, remitos, propuestas, OC, recorridos y QR del sitio).
   - Subdominio por empresa (`limsur.dominio`): login con su marca y código de campo precargado.
 
+- `0019_pedidos_reparto.sql` (circuito de pedidos):
+  - El personal pide desde el QR del sitio (`/r/<token>` → «Pedir materiales para este sitio») o la app.
+    La oficina recibe el aviso con quién pidió y qué; el repartidor recibe una copia.
+  - La oficina modifica cantidades, agrega materiales, rechaza (avisa a quien pidió) o aprueba con
+    entrega estimada (24/48/72/96 hs, 1 semana o una fecha): avisa al repartidor y a quien pidió.
+  - Rol nuevo **Repartidor** (campo, alcance empresa): ve los pedidos y los despacha (`despachar_pedido`:
+    baja el stock, arma el remito y queda «en camino»).
+  - Recepción en el sitio (`confirmar_recepcion`): quien pidió o el personal del sitio controla lo
+    recibido contra lo despachado, firma y queda la fecha. Si falta algo, explica y avisa a la oficina.
+  - Control de consumo: con el pedido, si el sitio recibe en el mes más que su promedio de los 3
+    meses anteriores (+ tolerancia de Configuración, 20 % por defecto), el pedido queda **observado**
+    y avisa a la oficina, que registra el motivo (`revisar_observado`).
+  - Historial de pedidos y gasto mensual en la ficha de cada persona y de cada sitio; reportes nuevos
+    «Pedidos por persona» y «Gasto por servicio vs. 3 meses anteriores».
+  - Avisos en la app de campo (campana) y enlace `/pedido/<id>` que abre el pedido en el panel o en campo.
+  - Verificado en PGlite (`supabase/tests/pedidos.test.ts`, 11 escenarios).
+
 ## Pendiente
 
-- ⏳ Ejecutar `0015_recibos.sql`, `0016_multiempresa.sql` y `0017_planes.sql` en producción **antes**
-  de desplegar esta versión de la app (la app ya lee `empresas.codigo` y `empresas.logo_path`).
+- ⏳ Ejecutar `0015_recibos.sql`, `0016_multiempresa.sql`, `0017_planes.sql`, `0018_cobertura_turno_terminado.sql`
+  y `0019_pedidos_reparto.sql` en producción **antes** de desplegar esta versión de la app.
 - ⏳ Definir los precios de los planes en `/admin/planes` (vienen vacíos, salvo Prueba).
 - ⏳ Subdominios: DNS comodín y ruta `*.dominio/*` del Worker en Cloudflare + `NEXT_PUBLIC_DOMINIO_BASE`.
 - ⏳ Crear el primer administrador de la plataforma (`npm run plataforma:admin`) y avisar a cada

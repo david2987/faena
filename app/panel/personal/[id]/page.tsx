@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
 import { FormAccion } from '@/components/FormAccion';
+import { HistorialPedidos } from '@/components/HistorialPedidos';
 import { Badge, Encabezado, Stat } from '@/components/ui';
 import { requirePermiso } from '@/lib/auth';
 import { hoy, nombreEmpleado } from '@/lib/consultas';
@@ -85,6 +86,8 @@ export default async function FichaEmpleado({ params }: { params: Promise<{ id: 
           </FormAccion>
         </div>
       </div>
+
+      <HistorialPedidos perfil={perfil} empleadoId={id} />
 
       <div className="card">
         <h2 className="mb-3">Documentación</h2>

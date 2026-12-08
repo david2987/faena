@@ -35,6 +35,8 @@ const esquemaConfig = z.object({
   presupuesto_valor_hora: numero('Valor hora adicional inválido'),
   presupuesto_anticipo_pct: numero('Anticipo inválido').refine((v) => v <= 100, { error: 'Anticipo: máximo 100 %' }),
   presupuesto_validez_dias: numero('Validez inválida'),
+  pedidos_tolerancia_pct: z.preprocess((v) => (v === '' || v == null ? 20 : v), numero('Tolerancia de pedidos inválida'))
+    .refine((v) => v <= 500, { error: 'Tolerancia de pedidos: máximo 500 %' }),
   zona_horaria: textoLibre(64).refine((v) => !v || zonaHorariaValida(v), { error: 'Zona horaria inválida' }),
   moneda: z.union([z.literal(''), z.string().regex(/^[A-Z]{3}$/, { error: 'Moneda inválida (código de 3 letras, ej. ARS)' })]).optional().transform((v) => v || 'ARS'),
 });
@@ -57,6 +59,7 @@ export async function guardarConfiguracion(_: R | null, fd: FormData): Promise<R
   config.presupuesto_valor_hora = d.presupuesto_valor_hora;
   config.presupuesto_anticipo_pct = d.presupuesto_anticipo_pct;
   config.presupuesto_validez_dias = d.presupuesto_validez_dias || 5;
+  config.pedidos_tolerancia_pct = d.pedidos_tolerancia_pct;
   if (d.ventana_sin_senal_h < 1 || d.ventana_sin_senal_h > 720) return { ok: false, error: 'Ventana sin señal: entre 1 y 720 h' };
   const supabase = await createClient();
   const { error } = await supabase.from('empresas').update({
