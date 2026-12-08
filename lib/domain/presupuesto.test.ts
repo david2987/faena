@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  alcanceSugerido, fechaLarga, introduccionSugerida, lineas, personalAsignado, serviciosIncluidos,
+  alcanceSugerido, armarPropuesta, fechaLarga, introduccionSugerida, lineas, personalAsignado, serviciosIncluidos,
   tituloPresupuesto, totalesPresupuesto, validezEnLetras,
 } from './presupuesto';
 
@@ -56,5 +56,41 @@ describe('presupuesto por trabajo', () => {
     expect(fechaLarga('2026-12-01')).toBe('1 de diciembre de 2026');
     expect(validezEnLetras(5)).toBe('cinco (5) días corridos');
     expect(validezEnLetras(1)).toBe('un (1) día corrido');
+  });
+});
+
+describe('propuesta armada', () => {
+  const base = {
+    tipo: 'final_obra' as const, inmueble: 'casa' as const, personas: 0, horas: 0, monto: 1260000, masIva: false,
+    empresa: { nombre: 'Prodium Servicios de Limpieza', direccion: 'J. Maradona 725 bis', telefono: '(0341) 3951946', email: '' },
+    moneda: 'ARS', cliente: 'Juan Pablo', direccion: 'Buenos Aires 2269', localidad: 'Rosario', fecha: '2026-12-07', validezDias: 5,
+    tiempo: '2 días de trabajo', modalidad: 'Eventual', formaPago: 'Transferencia bancaria / efectivo', anticipoPct: 30, valorHora: 0,
+    intro: null, alcance: null, incluye: null,
+  };
+
+  it('arma la propuesta como el modelo de la empresa', () => {
+    const p = armarPropuesta(base);
+    expect(p.barraServicio).toBe('Servicio integral de limpieza final de obras');
+    expect(p.lugarYFecha).toBe('Rosario, 7 de diciembre de 2026.-');
+    expect(p.total).toMatch(/1\.260\.000$/);
+    expect(p.notaPrecio).toBe('Precio final');
+    expect(p.detalle.find(([k]) => k === 'Personal asignado')?.[1]).toBe('Equipo operativo de limpieza + Supervisor a cargo');
+    expect(p.intro).toContain('a la propiedad ubicada en Buenos Aires 2269, Rosario');
+    expect(p.pie).toEqual(['PRODIUM SERVICIOS DE LIMPIEZA', 'J. Maradona 725 bis', '(0341) 3951946']);
+    expect(p.condiciones[0]).toContain('30%');
+    expect(p.nombreArchivo).toBe('Presupuesto Limpieza final de obras - Juan Pablo.pdf');
+  });
+
+  it('+ IVA muestra el desglose y sin cliente deja la línea para completar', () => {
+    const p = armarPropuesta({ ...base, masIva: true, monto: 100000, cliente: '' });
+    expect(p.total).toMatch(/121\.000$/);
+    expect(p.desgloseIva).toContain('IVA (21%)');
+    expect(p.att).toMatch(/^_+$/);
+  });
+
+  it('respeta los textos editados', () => {
+    const p = armarPropuesta({ ...base, alcance: '1er y 2do piso\n• Pasillos', incluye: 'Supervisor' });
+    expect(p.alcance).toEqual(['1er y 2do piso', 'Pasillos']);
+    expect(p.incluye).toEqual(['Supervisor']);
   });
 });

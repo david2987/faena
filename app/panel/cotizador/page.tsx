@@ -6,6 +6,7 @@ import { q } from '@/lib/consultas';
 import { ETIQUETAS_PARAMETROS, PARAMETROS_POR_DEFECTO, type ParametrosCosto } from '@/lib/domain/cotizador';
 import { dinero, fecha, fechaHora } from '@/lib/formato';
 import { fechaLocal } from '@/lib/domain/tz';
+import { urlLogo } from '@/lib/logo';
 import { createClient } from '@/lib/supabase/server';
 import { guardarCotizacion, nuevaVersionParametros } from './actions';
 import { PresupuestoTrabajo } from './PresupuestoTrabajo';
@@ -21,7 +22,7 @@ async function Presupuesto() {
   const c = perfil.empresa.config;
   return (
     <PresupuestoTrabajo
-      empresa={{ nombre: perfil.empresa.nombre, moneda: perfil.empresa.moneda, direccion: e?.direccion ?? '', telefono: e?.telefono ?? '', email: e?.email ?? '' }}
+      empresa={{ nombre: perfil.empresa.nombre, moneda: perfil.empresa.moneda, direccion: e?.direccion ?? '', telefono: e?.telefono ?? '', email: e?.email ?? '', logo: urlLogo(perfil.empresa.logo_path) }}
       defectos={{
         localidad: c.presupuesto_localidad ?? '', valorHora: c.presupuesto_valor_hora ?? 0, anticipoPct: c.presupuesto_anticipo_pct ?? 30,
         validezDias: c.presupuesto_validez_dias || 5, formaPago: c.presupuesto_forma_pago || 'Transferencia bancaria / efectivo / e-cheq',

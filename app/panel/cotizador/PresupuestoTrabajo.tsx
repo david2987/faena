@@ -1,10 +1,11 @@
 'use client';
-import { Building, ChevronDown, Clock, FilePlus2, HardHat, Home, Printer, RotateCcw, Sparkles, Warehouse, type LucideIcon } from 'lucide-react';
-import { useState } from 'react';
 import {
-  ALICUOTA_IVA, alcanceSugerido, fechaLarga, INMUEBLES, introduccionSugerida, lineas, personalAsignado, serviciosIncluidos,
-  tituloPresupuesto, totalesPresupuesto, TIPOS_PRESUPUESTO, validezEnLetras,
-  type DatosPresupuesto, type Inmueble, type TipoPresupuesto,
+  Building, ChevronDown, Clock, Download, FilePlus2, HardHat, Home, Loader2, RotateCcw, Share2, Sparkles, Warehouse, type LucideIcon,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import {
+  ALICUOTA_IVA, alcanceSugerido, armarPropuesta, INMUEBLES, introduccionSugerida, serviciosIncluidos, totalesPresupuesto,
+  TIPOS_PRESUPUESTO, type Inmueble, type Propuesta, type TipoPresupuesto,
 } from '@/lib/domain/presupuesto';
 import { dinero } from '@/lib/formato';
 
@@ -21,6 +22,8 @@ export interface EmpresaPresupuesto {
   direccion: string;
   telefono: string;
   email: string;
+  /** URL pública del logo cargado en Configuración (o null). */
+  logo: string | null;
 }
 
 export interface DefectosPresupuesto {
@@ -63,24 +66,94 @@ function TextoSugerido({ label, valor, sugerido, onChange, filas, ayuda }: {
   );
 }
 
+// ------------------------- Vista previa (igual al PDF) -------------------------
+
 function Barra({ children, oscura = false }: { children: React.ReactNode; oscura?: boolean }) {
-  return (
-    <div className={`${oscura ? NEGRO : TURQUESA} px-4 py-2.5 text-center text-[13px] font-bold uppercase tracking-wide text-white`}>{children}</div>
-  );
+  return <div className={`${oscura ? NEGRO : TURQUESA} mx-auto w-[88%] px-4 py-2.5 text-center text-[13px] font-bold uppercase tracking-wide text-white`}>{children}</div>;
 }
 
-function Hoja({ children, ultima = false, className = '' }: { children: React.ReactNode; ultima?: boolean; className?: string }) {
+function Hoja({ children, logo, className = '' }: { children: React.ReactNode; logo?: string | null; className?: string }) {
   return (
-    <section className={`hoja relative mx-auto w-[210mm] min-h-[297mm] bg-white px-[20mm] py-[18mm] text-[#111111] shadow-lg ring-1 ring-zinc-200
-      print:w-auto print:min-h-0 print:p-0 print:shadow-none print:ring-0 ${ultima ? '' : 'print:break-after-page'} ${className}`}>
+    <section className={`relative mx-auto min-h-[297mm] w-[210mm] bg-white px-[20mm] pb-[20mm] pt-[17mm] text-[14px] leading-relaxed text-[#111111] shadow-lg ring-1 ring-zinc-200 ${className}`}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      {logo && <img src={logo} alt="" className="absolute right-[20mm] top-[8mm] h-8 w-auto object-contain" />}
       {children}
     </section>
   );
 }
 
+function Vinetas({ items }: { items: string[] }) {
+  return (
+    <ul className="mt-3 space-y-1.5">
+      {items.map((t, i) => <li key={i} className="flex gap-2"><span className="font-bold text-[#008E9A]">•</span><span>{t}</span></li>)}
+    </ul>
+  );
+}
+
+function VistaPrevia({ p, logo }: { p: Propuesta; logo: string | null }) {
+  return (
+    <div className="-mx-4 space-y-6 overflow-x-auto px-4 pb-4">
+      {/* 1 · Portada */}
+      <Hoja className="flex flex-col items-center justify-center text-center">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {logo && <img src={logo} alt="Logo" className="mb-14 h-28 w-auto max-w-[320px] object-contain" />}
+        <h1 className="text-[34px] font-bold tracking-wide">PROPUESTA DE SERVICIO</h1>
+        <div className="mt-2 text-[30px] uppercase text-[#008E9A]">{p.servicio}</div>
+        {p.inmueble && <div className="mt-1 text-lg uppercase tracking-[0.2em] text-zinc-500">{p.inmueble}</div>}
+        <div className="mt-14 space-y-3 text-[15px] text-zinc-700">{p.portada.map((l) => <div key={l}>{l}</div>)}</div>
+      </Hoja>
+
+      {/* 2 · Presentación, detalle y alcance */}
+      <Hoja logo={logo}>
+        <Barra>{p.barraServicio}</Barra>
+        <p className="mt-5">{p.lugarYFecha}</p>
+        <p className="mt-3">At. {p.att}</p>
+        <p className="mt-3 whitespace-pre-line">{p.intro}</p>
+        <div className="mt-8"><Barra oscura>Detalle operativo del servicio</Barra></div>
+        <table className="mx-auto mt-4 w-[84%] table-fixed border-collapse border border-[#008E9A] text-[13px]">
+          <tbody>{p.detalle.map(([k, v]) => (
+            <tr key={k} className="border-b border-zinc-200 bg-[#F4F6F7] last:border-b-0">
+              <td className="w-[45%] border-r border-zinc-200 px-3 py-2">{k}</td><td className="px-3 py-2">{v}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+        <div className="mt-8"><Barra>Alcance del servicio</Barra></div>
+        <Vinetas items={p.alcance} />
+      </Hoja>
+
+      {/* 3 · El servicio incluye */}
+      <Hoja logo={logo}>
+        <Barra oscura>El servicio incluye</Barra>
+        <Vinetas items={p.incluye} />
+      </Hoja>
+
+      {/* 4 · Costo y condiciones */}
+      <Hoja logo={logo}>
+        <Barra>Costo del servicio</Barra>
+        <div className="mt-5 text-center">
+          <div className="text-[40px] font-bold tabular-nums text-[#008E9A]">{p.total}</div>
+          {p.desgloseIva && <div className="text-[13px] text-zinc-600">{p.desgloseIva}</div>}
+          <div className="text-[13px] text-zinc-600">{p.notaPrecio}</div>
+        </div>
+        {p.horaAdicional && (
+          <div className="mt-8 text-center">
+            <div className="font-semibold text-[#008E9A] underline underline-offset-2">En caso de requerir horas adicionales.</div>
+            <div className="mt-1"><span className="font-semibold text-[#008E9A] underline underline-offset-2">Personal por hora:</span> {p.horaAdicional}.</div>
+          </div>
+        )}
+        <div className="mt-8 space-y-4 text-[14px]">{p.condiciones.map((c) => <p key={c}>{c}</p>)}</div>
+        <footer className="mt-14 text-center text-[12px] leading-6 text-zinc-500">{p.pie.map((l) => <div key={l}>{l}</div>)}</footer>
+      </Hoja>
+    </div>
+  );
+}
+
+// ------------------------------- Formulario -------------------------------
+
 /**
- * Presupuesto de monto cerrado con el formato de propuesta de servicio de la empresa:
- * portada, detalle operativo y alcance, qué incluye y costo. Se ve igual que el PDF.
+ * Presupuesto de monto cerrado con el formato de propuesta de servicio de la empresa.
+ * Arriba lo que cambia en cada presupuesto (cliente, fecha, monto); el resto es plantilla.
+ * El PDF se genera directo en el navegador: mismos colores y logo, sin pasar por la impresora.
  */
 export function PresupuestoTrabajo({ empresa, defectos, hoy }: { empresa: EmpresaPresupuesto; defectos: DefectosPresupuesto; hoy: string }) {
   const [tipo, setTipoEstado] = useState<TipoPresupuesto>('final_obra');
@@ -102,31 +175,29 @@ export function PresupuestoTrabajo({ empresa, defectos, hoy }: { empresa: Empres
   const [intro, setIntro] = useState<string | null>(null);
   const [alcance, setAlcance] = useState<string | null>(null);
   const [incluye, setIncluye] = useState<string | null>(null);
+  const [generando, setGenerando] = useState<'descargar' | 'compartir' | null>(null);
+  const [error, setError] = useState('');
+  const [puedeCompartir, setPuedeCompartir] = useState(false);
+
+  useEffect(() => {
+    try {
+      setPuedeCompartir(typeof navigator.canShare === 'function' && navigator.canShare({ files: [new File([''], 'x.pdf', { type: 'application/pdf' })] }));
+    } catch { setPuedeCompartir(false); }
+  }, []);
 
   // Al cambiar el tipo de trabajo vuelven los textos sugeridos del nuevo tipo.
   const reiniciarTextos = () => { setIntro(null); setAlcance(null); setIncluye(null); };
   const setTipo = (t: TipoPresupuesto) => { setTipoEstado(t); reiniciarTextos(); if (t === 'por_hora' && personas === 0) { setPersonas(2); setHoras(4); } };
   const setInmueble = (i: Inmueble) => { setInmuebleEstado(i); reiniciarTextos(); };
 
-  const datos: DatosPresupuesto = { tipo, inmueble, personas, horas, monto, masIva };
-  const t = totalesPresupuesto(datos);
-  const m = empresa.moneda;
   const porHora = tipo === 'por_hora';
-  const subtitulo = porHora ? 'Limpieza por hora' : TIPOS_PRESUPUESTO[tipo];
+  const datos = { tipo, inmueble, personas, horas, monto, masIva };
+  const t = totalesPresupuesto(datos);
   const lugar = [direccion.trim(), localidad.trim()].filter(Boolean).join(', ');
-  const introSug = introduccionSugerida(datos, lugar);
-  const alcanceSug = alcanceSugerido(datos).join('\n');
-  const incluyeSug = serviciosIncluidos(empresa.nombre, datos).join('\n');
-  const personal = personalAsignado(personas, horas);
-  const tiempoDoc = porHora && horas > 0 && tiempo === '1 día de trabajo' ? `${String(horas).replace('.', ',')} hs aproximadas` : tiempo;
-
-  const detalle: [string, string][] = [
-    ['Tipo de servicio', tituloPresupuesto(datos).replace(' · ', ' – ')],
-    ['Tiempo estimado', tiempoDoc],
-    ...(personal ? [['Personal asignado', personal] as [string, string]] : []),
-    ['Modalidad', modalidad],
-    ['Forma de pago', formaPago],
-  ].filter(([, v]) => v.trim() !== '') as [string, string][];
+  const p = armarPropuesta({
+    ...datos, empresa, moneda: empresa.moneda, cliente, direccion, localidad, fecha: fechaDoc, validezDias: validez,
+    tiempo, modalidad, formaPago, anticipoPct: anticipo, valorHora, intro, alcance, incluye,
+  });
 
   /** Deja la plantilla lista para otro cliente (mantiene tipo de trabajo y condiciones). */
   function nuevo() {
@@ -134,25 +205,46 @@ export function PresupuestoTrabajo({ empresa, defectos, hoy }: { empresa: Empres
     reiniciarTextos();
   }
 
-  function imprimir() {
-    const anterior = document.title;
-    document.title = `Presupuesto ${tituloPresupuesto(datos)}${cliente ? ` - ${cliente}` : ''}`;
-    window.print();
-    document.title = anterior;
+  async function armarArchivo(): Promise<File> {
+    const { generarPdf } = await import('./PropuestaPdf');
+    const blob = await generarPdf(p, empresa.logo);
+    return new File([blob], p.nombreArchivo, { type: 'application/pdf' });
+  }
+
+  async function descargar() {
+    setError(''); setGenerando('descargar');
+    try {
+      const archivo = await armarArchivo();
+      const url = URL.createObjectURL(archivo);
+      const a = document.createElement('a');
+      a.href = url; a.download = archivo.name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) {
+      console.error('No se pudo generar el PDF', e);
+      setError('No se pudo generar el PDF. Probá de nuevo.');
+    } finally { setGenerando(null); }
+  }
+
+  async function compartir() {
+    setError(''); setGenerando('compartir');
+    try {
+      const archivo = await armarArchivo();
+      await navigator.share({ files: [archivo], title: archivo.name.replace(/\.pdf$/, '') });
+    } catch (e) {
+      if ((e as Error)?.name !== 'AbortError') { console.error('No se pudo compartir el PDF', e); setError('No se pudo compartir. Descargalo y envialo.'); }
+    } finally { setGenerando(null); }
   }
 
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,400px)_minmax(0,1fr)] print:block">
-      <style>{'@page { size: A4; margin: 16mm 18mm; } @media print { .hoja { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }'}</style>
-
-      {/* Formulario: arriba lo que cambia en cada presupuesto; el resto queda armado como plantilla. */}
-      <div className="no-print space-y-4">
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,400px)_minmax(0,1fr)]">
+      <div className="space-y-4">
         <div className="card space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2>Datos de este presupuesto</h2>
             <button type="button" onClick={nuevo} className="btn-fantasma btn-chico"><FilePlus2 className="size-4" /> Nuevo</button>
           </div>
-          <div><label>Cliente (Att.)</label><input value={cliente} onChange={(e) => setCliente(e.target.value)} className="input" placeholder="Nombre del cliente" autoFocus /></div>
+          <div><label>Cliente (At.)</label><input value={cliente} onChange={(e) => setCliente(e.target.value)} className="input" placeholder="Nombre del cliente" autoFocus /></div>
           <div className="grid grid-cols-2 gap-3">
             <div><label>Fecha</label><input type="date" value={fechaDoc} onChange={(e) => setFechaDoc(e.target.value || hoy)} className="input" /></div>
             <div><label>Monto final</label>
@@ -164,8 +256,8 @@ export function PresupuestoTrabajo({ empresa, defectos, hoy }: { empresa: Empres
           </label>
           <div className="rounded-xl bg-zinc-900 p-4 text-white dark:bg-zinc-800">
             <div className="text-xs uppercase tracking-wider text-zinc-400">Total del presupuesto</div>
-            <div className="mt-1 text-3xl font-semibold tabular-nums">{dinero(t.total, m)}</div>
-            {masIva && <div className="mt-1 text-sm text-zinc-400">{dinero(t.importe, m)} + IVA {dinero(t.iva, m)}</div>}
+            <div className="mt-1 text-3xl font-semibold tabular-nums">{dinero(t.total, empresa.moneda)}</div>
+            {masIva && <div className="mt-1 text-sm text-zinc-400">{dinero(t.importe, empresa.moneda)} + IVA {dinero(t.iva, empresa.moneda)}</div>}
           </div>
           <div><label>Dirección del servicio (opcional)</label><input value={direccion} onChange={(e) => setDireccion(e.target.value)} className="input" /></div>
         </div>
@@ -197,8 +289,22 @@ export function PresupuestoTrabajo({ empresa, defectos, hoy }: { empresa: Empres
           </div>
         </div>
 
-        <button type="button" onClick={imprimir} className="btn-primario w-full justify-center"><Printer className="size-4" /> Descargar PDF</button>
-        <p className="-mt-2 text-center text-xs text-zinc-500">En la ventana de impresión elegí «Guardar como PDF».</p>
+        <div className={`grid gap-2 ${puedeCompartir ? 'grid-cols-2' : ''}`}>
+          <button type="button" onClick={descargar} disabled={generando !== null} className="btn-primario justify-center">
+            {generando === 'descargar' ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />} Descargar PDF
+          </button>
+          {puedeCompartir && (
+            <button type="button" onClick={compartir} disabled={generando !== null} className="btn-secundario justify-center">
+              {generando === 'compartir' ? <Loader2 className="size-4 animate-spin" /> : <Share2 className="size-4" />} Enviar
+            </button>
+          )}
+        </div>
+        {error && <p className="text-center text-sm text-red-600">{error}</p>}
+        {!empresa.logo && (
+          <p className="text-center text-xs text-zinc-500">
+            Para que el PDF salga con el logo, cargalo en <a href="/panel/configuracion#logo" className="enlace">Configuración → Logo</a>.
+          </p>
+        )}
 
         <details className="card group">
           <summary className="flex cursor-pointer list-none items-center justify-between font-medium">
@@ -214,93 +320,14 @@ export function PresupuestoTrabajo({ empresa, defectos, hoy }: { empresa: Empres
             <div className="col-span-2"><label>Forma de pago</label><input value={formaPago} onChange={(e) => setFormaPago(e.target.value)} className="input" /></div>
             <div><label>Anticipo para reservar (%)</label><input type="number" min={0} max={100} value={anticipo} onChange={(e) => setAnticipo(Math.min(100, Math.max(0, Number(e.target.value))))} className="input" /></div>
             <div><label>Valor hora adicional</label><input type="number" min={0} step={500} value={valorHora || ''} placeholder="Sin cargar" onChange={(e) => setValorHora(Math.max(0, Number(e.target.value)))} className="input" /></div>
-            <TextoSugerido label="Presentación" valor={intro} sugerido={introSug} onChange={setIntro} filas={4} />
-            <TextoSugerido label="Alcance del servicio" valor={alcance} sugerido={alcanceSug} onChange={setAlcance} filas={8} ayuda="Una tarea por línea." />
-            <TextoSugerido label="El servicio incluye" valor={incluye} sugerido={incluyeSug} onChange={setIncluye} filas={7} ayuda="Una por línea." />
+            <TextoSugerido label="Presentación" valor={intro} sugerido={introduccionSugerida(datos, lugar)} onChange={setIntro} filas={4} />
+            <TextoSugerido label="Alcance del servicio" valor={alcance} sugerido={alcanceSugerido(datos).join('\n')} onChange={setAlcance} filas={8} ayuda="Una tarea por línea." />
+            <TextoSugerido label="El servicio incluye" valor={incluye} sugerido={serviciosIncluidos(empresa.nombre, datos).join('\n')} onChange={setIncluye} filas={7} ayuda="Una por línea." />
           </div>
         </details>
       </div>
 
-      {/* Documento: lo que se imprime */}
-      <div className="-mx-4 space-y-6 overflow-x-auto px-4 pb-4 text-[15px] leading-relaxed print:m-0 print:space-y-0 print:overflow-visible print:p-0">
-        {/* 1 · Portada */}
-        <Hoja className="flex flex-col items-center justify-center text-center print:min-h-[255mm]">
-          <div className="select-none text-[64px] font-semibold lowercase leading-none tracking-tight text-zinc-100">{empresa.nombre.split(' ')[0]}</div>
-          <h1 className="mt-10 text-[34px] font-bold uppercase tracking-wide text-[#111111]">Propuesta de servicio</h1>
-          <div className="mt-2 text-[30px] uppercase tracking-wide text-[#008E9A]">{subtitulo}</div>
-          {!porHora && <div className="mt-1 text-lg uppercase tracking-[0.2em] text-zinc-500">{INMUEBLES[inmueble]}</div>}
-          <div className="mt-14 space-y-3 text-[15px] text-zinc-700">
-            {direccion.trim() && <div>Dirección: {direccion}</div>}
-            {localidad.trim() && <div>Localidad: {localidad}</div>}
-            <div>Fecha: {fechaLarga(fechaDoc)}</div>
-          </div>
-        </Hoja>
-
-        {/* 2 · Presentación, detalle y alcance */}
-        <Hoja>
-          <Barra>{porHora ? 'Servicio de limpieza por hora' : `Servicio integral de ${subtitulo}`}</Barra>
-          <p className="mt-5">Att: <span className="font-medium">{cliente.trim() || '______________________'}</span></p>
-          <p className="mt-3 whitespace-pre-line">{intro ?? introSug}</p>
-
-          <div className="mt-8"><Barra oscura>Detalle operativo del servicio</Barra></div>
-          <table className="mx-auto mt-4 w-[94%] table-fixed border-collapse border border-[#008E9A] text-[14px]">
-            <tbody>
-              {detalle.map(([k, v]) => (
-                <tr key={k} className="border-b border-zinc-200 bg-[#F4F6F7] last:border-b-0">
-                  <td className="w-1/2 border-r border-zinc-200 px-3 py-2">{k}</td>
-                  <td className="px-3 py-2">{v}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          <div className="mt-8"><Barra>Alcance del servicio</Barra></div>
-          <ul className="mt-4 list-disc space-y-1.5 pl-5">
-            {lineas(alcance ?? alcanceSug).map((l, i) => <li key={i}>{l}</li>)}
-          </ul>
-        </Hoja>
-
-        {/* 3 · Incluye, costo y condiciones */}
-        <Hoja ultima>
-          <Barra oscura>El servicio incluye</Barra>
-          <ul className="mt-4 list-disc space-y-1.5 pl-5">
-            {lineas(incluye ?? incluyeSug).map((l, i) => <li key={i}>{l}</li>)}
-          </ul>
-
-          <div className="mx-auto mt-10 w-[80%]"><Barra>Costo del servicio</Barra></div>
-          <div className="mt-5 text-center">
-            <div className="text-[40px] font-bold tabular-nums text-[#008E9A]">{dinero(t.total, m).replace(/,00$/, '')}</div>
-            {masIva
-              ? <div className="mt-1 text-[13px] text-zinc-600">{dinero(t.importe, m).replace(/,00$/, '')} + IVA ({ALICUOTA_IVA * 100}%) {dinero(t.iva, m).replace(/,00$/, '')} · IVA incluido</div>
-              : <div className="mt-1 text-[13px] text-zinc-600">Precio final</div>}
-            {porHora && personal && <div className="mt-1 text-[13px] text-zinc-600">{personal}</div>}
-          </div>
-
-          {valorHora > 0 && (
-            <div className="mt-8 text-center">
-              <div className="font-semibold text-[#008E9A] underline underline-offset-2">En caso de requerir horas adicionales.</div>
-              <div className="mt-1"><span className="font-semibold text-[#008E9A] underline underline-offset-2">Personal por hora:</span> {dinero(valorHora, m).replace(/,00$/, '')}.</div>
-            </div>
-          )}
-
-          <div className="mt-8 space-y-4 text-[14px]">
-            {anticipo > 0 && (
-              <>
-                <p>Para confirmar la reserva operativa del servicio deberá abonarse el {anticipo}% del valor total presupuestado en concepto de reserva de fecha y asignación de personal.</p>
-                <p>El saldo restante será cancelado al finalizar las tareas operativas.</p>
-              </>
-            )}
-            <p>El presente presupuesto posee una validez de {validezEnLetras(validez)} a partir de la fecha de emisión.</p>
-          </div>
-
-          <footer className="mt-14 text-center text-[12px] leading-6 text-zinc-500">
-            <div className="uppercase tracking-wide">{empresa.nombre}</div>
-            {empresa.direccion && <div>{empresa.direccion}</div>}
-            {empresa.telefono && <div>{empresa.telefono}</div>}
-            {empresa.email && <div>{empresa.email}</div>}
-          </footer>
-        </Hoja>
-      </div>
+      <VistaPrevia p={p} logo={empresa.logo} />
     </div>
   );
 }

@@ -70,18 +70,19 @@ const numeroCorto = (n: number) => String(Math.round(n * 100) / 100).replace('.'
 
 const ARTICULO: Record<Inmueble, string> = { casa: 'a la vivienda', departamento: 'al departamento', galpon: 'al galpón' };
 
+
 /** Párrafo de presentación sugerido. */
 export function introduccionSugerida(d: Pick<DatosPresupuesto, 'tipo' | 'inmueble'>, lugar: string): string {
   const donde = lugar.trim() ? ` ubicado en ${lugar.trim()}` : '';
   if (d.tipo === 'por_hora') {
     return `Tenemos el agrado de presentar nuestra propuesta de servicio de limpieza por hora${donde ? ` para el inmueble${donde}` : ''}, con personal capacitado y la carga horaria detallada a continuación.`;
   }
-  const inmueble = ARTICULO[d.inmueble ?? 'casa'];
-  const servicio = d.tipo === 'final_obra' ? 'limpieza de final de obra' : 'limpieza profunda';
-  const objetivo = d.tipo === 'final_obra'
-    ? 'dejar el lugar limpio, desinfectado, libre de polvillo y restos de obra, y apto para su uso habitual'
-    : 'realizar el acondicionamiento integral del lugar';
-  return `Tenemos el agrado de presentar nuestra propuesta de servicio de ${servicio} correspondiente ${inmueble}${donde}, diseñada para ${objetivo}.`;
+  if (d.tipo === 'final_obra') {
+    const propiedad = d.inmueble === 'galpon' ? 'al galpón' : d.inmueble === 'departamento' ? 'al departamento' : 'a la propiedad';
+    const ubicacion = lugar.trim() ? ` ${d.inmueble === 'galpon' || d.inmueble === 'departamento' ? 'ubicado' : 'ubicada'} en ${lugar.trim()}` : '';
+    return `Tenemos el agrado de presentar nuestra propuesta de servicio de limpieza correspondiente ${propiedad}${ubicacion}, diseñada para realizar el acondicionamiento integral previo a su entrega y utilización, garantizando un entorno limpio, desinfectado, libre de polvillo y apto para el desarrollo de las actividades habituales.`;
+  }
+  return `Tenemos el agrado de presentar nuestra propuesta de servicio de limpieza profunda correspondiente ${ARTICULO[d.inmueble ?? 'casa']}${donde}, diseñada para realizar el acondicionamiento integral del lugar.`;
 }
 
 /** Tareas sugeridas por tipo e inmueble (una por viñeta; el usuario las puede editar). */
@@ -153,6 +154,7 @@ export function serviciosIncluidos(empresa: string, d: Pick<DatosPresupuesto, 't
         'Cera profesional de alto tránsito para pisos de cemento alisado.']
       : [...base, 'Hidrolavadora industrial acorde al servicio.', 'Alquiler de andamios incluido (trabajo en altura con arnés).'];
   }
+  if (d.tipo === 'final_obra') return [...base, 'Maquinaria correspondiente: máquina rotativa turbión y aspiradora industrial.'];
   return [...base, 'Maquinaria necesaria para realizar el servicio.'];
 }
 
@@ -179,4 +181,111 @@ export function validezEnLetras(dias: number): string {
   const n = Math.max(1, Math.round(dias));
   const letras = n <= 30 ? UNIDADES[n] : String(n);
   return `${letras} (${n}) ${n === 1 ? 'día corrido' : 'días corridos'}`;
+}
+
+// ---------------------------------------------------------------------------
+// Propuesta armada: el mismo contenido para la vista en pantalla y para el PDF.
+// ---------------------------------------------------------------------------
+
+/** Nombre del servicio como va en la propuesta. */
+const SERVICIO_DOC: Record<TipoPresupuesto, string> = {
+  final_obra: 'Limpieza final de obras',
+  limpieza_profunda: 'Limpieza profunda',
+  por_hora: 'Limpieza por hora',
+};
+
+export interface EntradaPropuesta extends DatosPresupuesto {
+  empresa: { nombre: string; direccion: string; telefono: string; email: string };
+  moneda: string;
+  cliente: string;
+  direccion: string;
+  localidad: string;
+  /** YYYY-MM-DD */
+  fecha: string;
+  validezDias: number;
+  tiempo: string;
+  modalidad: string;
+  formaPago: string;
+  anticipoPct: number;
+  valorHora: number;
+  /** Textos editados por el usuario; null = el sugerido. */
+  intro: string | null;
+  alcance: string | null;
+  incluye: string | null;
+}
+
+export interface Propuesta {
+  servicio: string;
+  inmueble: string | null;
+  portada: string[];
+  barraServicio: string;
+  lugarYFecha: string;
+  att: string;
+  intro: string;
+  detalle: [string, string][];
+  alcance: string[];
+  incluye: string[];
+  total: string;
+  desgloseIva: string | null;
+  notaPrecio: string;
+  horaAdicional: string | null;
+  condiciones: string[];
+  pie: string[];
+  nombreArchivo: string;
+}
+
+/** Monto sin centavos cuando son cero: "$ 1.260.000". */
+export function monedaDoc(n: number, moneda = 'ARS'): string {
+  const entero = Math.round(n * 100) % 100 === 0;
+  return new Intl.NumberFormat('es-AR', { style: 'currency', currency: moneda, minimumFractionDigits: entero ? 0 : 2, maximumFractionDigits: 2 }).format(n);
+}
+
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+export function armarPropuesta(e: EntradaPropuesta): Propuesta {
+  const porHora = e.tipo === 'por_hora';
+  const t = totalesPresupuesto(e);
+  const servicio = SERVICIO_DOC[e.tipo];
+  const lugar = [e.direccion.trim(), e.localidad.trim()].filter(Boolean).join(', ');
+  const fecha = fechaLarga(e.fecha);
+  const personal = personalAsignado(e.personas, e.horas) || 'Equipo operativo de limpieza + Supervisor a cargo';
+  const tiempo = porHora && (e.horas ?? 0) > 0 && e.tiempo === '1 día de trabajo' ? `${numeroCorto(e.horas ?? 0)} hs aproximadas` : e.tiempo;
+  const detalle: [string, string][] = ([
+    ['Tipo de servicio', porHora ? servicio : `${servicio} – ${INMUEBLES[e.inmueble ?? 'casa']}`],
+    ['Tiempo estimado', tiempo],
+    ['Personal asignado', personal],
+    ['Modalidad', e.modalidad],
+    ['Forma de pago', e.formaPago],
+  ] as [string, string][]).filter(([, v]) => v.trim() !== '');
+  const condiciones = [
+    ...(e.anticipoPct > 0 ? [
+      `Para confirmar la reserva operativa del servicio deberá abonarse el ${e.anticipoPct}% del valor total presupuestado en concepto de reserva de fecha y asignación de personal.`,
+      'El saldo restante será cancelado al finalizar las tareas operativas.',
+    ] : []),
+    `El presente presupuesto posee una validez de ${validezEnLetras(e.validezDias)} a partir de la fecha de emisión.`,
+  ];
+  const cliente = e.cliente.trim();
+  return {
+    servicio,
+    inmueble: porHora ? null : INMUEBLES[e.inmueble ?? 'casa'],
+    portada: [
+      ...(e.direccion.trim() ? [`Dirección: ${e.direccion.trim()}`] : []),
+      ...(e.localidad.trim() ? [`Localidad: ${e.localidad.trim()}`] : []),
+      `Fecha: ${fecha}`,
+    ],
+    barraServicio: porHora ? 'Servicio de limpieza por hora' : `Servicio integral de ${servicio.toLowerCase()}`,
+    lugarYFecha: `${e.localidad.trim() ? `${capital(e.localidad.trim())}, ` : ''}${fecha}.-`,
+    att: cliente || '______________________',
+    intro: (e.intro ?? introduccionSugerida(e, lugar)).trim(),
+    detalle,
+    alcance: lineas(e.alcance ?? alcanceSugerido(e).join('\n')),
+    incluye: lineas(e.incluye ?? serviciosIncluidos(e.empresa.nombre, e).join('\n')),
+    total: monedaDoc(t.total, e.moneda),
+    desgloseIva: e.masIva ? `${monedaDoc(t.importe, e.moneda)} + IVA (${ALICUOTA_IVA * 100}%) ${monedaDoc(t.iva, e.moneda)} · IVA incluido` : null,
+    notaPrecio: e.masIva ? 'Total con IVA incluido' : 'Precio final',
+    horaAdicional: e.valorHora > 0 ? monedaDoc(e.valorHora, e.moneda) : null,
+    condiciones,
+    pie: [e.empresa.nombre.toUpperCase(), e.empresa.direccion, e.empresa.telefono, e.empresa.email].map((x) => x.trim()).filter(Boolean),
+    nombreArchivo: `Presupuesto ${servicio}${cliente ? ` - ${cliente}` : ''}.pdf`.replace(/[\\/:*?"<>|]+/g, ''),
+  };
 }
