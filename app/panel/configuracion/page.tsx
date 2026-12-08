@@ -64,15 +64,19 @@ export default async function Configuracion() {
       <div id="logo" className="card scroll-mt-24">
         <h2 className="mb-1">Logo</h2>
         <p className="muted mb-4 text-sm">Aparece en el panel, en el ingreso de la empresa y en remitos, propuestas, órdenes de compra e informes. PNG, JPG o WEBP de hasta 1 MB, idealmente con fondo transparente.</p>
-        <div className="flex flex-wrap items-center gap-6">
-          <div className="grid h-20 w-48 place-items-center rounded-xl border border-dashed border-zinc-300 bg-zinc-50 p-2 dark:border-zinc-700 dark:bg-white/5">
+        <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+          <div className="flex h-28 w-56 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-dashed border-zinc-300 bg-zinc-50 p-3 dark:border-zinc-700 dark:bg-white/5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            {logo ? <img src={logo} alt={`Logo de ${perfil.empresa.nombre}`} className="max-h-full max-w-full object-contain" /> : <span className="muted text-xs">Sin logo</span>}
+            {logo ? <img src={logo} alt={`Logo de ${perfil.empresa.nombre}`} className="h-full w-full object-contain" /> : <span className="muted text-xs">Sin logo</span>}
           </div>
-          <FormAccion accion={subirLogo} boton={logo ? 'Reemplazar logo' : 'Subir logo'} resetear className="flex flex-wrap items-center gap-3">
-            <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required className="input max-w-72" />
-          </FormAccion>
-          {logo && <FormAccion accion={quitarLogo} boton="Quitar" botonClase="btn-secundario btn-chico" className="" confirmar="¿Quitar el logo?" />}
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+            {/* El aviso del resultado va debajo de la fila, no entre el archivo y el botón */}
+            <FormAccion accion={subirLogo} boton={logo ? 'Reemplazar logo' : 'Subir logo'} resetear
+              className="contents [&>div]:order-last [&>div]:basis-full">
+              <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required className="input min-w-0 basis-full sm:max-w-80 sm:flex-1 sm:basis-auto" />
+            </FormAccion>
+            {logo && <FormAccion accion={quitarLogo} boton="Quitar" botonClase="btn-secundario" className="contents [&>div]:order-last [&>div]:basis-full" confirmar="¿Quitar el logo?" />}
+          </div>
         </div>
       </div>
       <FormAccion accion={guardarConfiguracion} boton="Guardar configuración">
