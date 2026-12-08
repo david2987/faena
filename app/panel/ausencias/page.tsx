@@ -6,6 +6,7 @@ import { nombreEmpleado, q } from '@/lib/consultas';
 import { fecha, fechaHora, hora } from '@/lib/formato';
 import { urlsFirmadas } from '@/lib/storage';
 import { createClient } from '@/lib/supabase/server';
+import { estadoCobertura, TEXTO_NO_CUBRIBLE } from '@/lib/domain/cobertura';
 import { asignarCubrefaltas, justificarFalta, resolverLicencia } from './actions';
 
 export const metadata = { title: 'Ausencias y cobertura' };
@@ -52,7 +53,8 @@ export default async function Ausencias({ searchParams }: { searchParams: Promis
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const t = f.turnos as any; const s = f.sitios as any;
             const restan = f.vence_en ? Math.round((Date.parse(f.vence_en) - Date.now()) / 60000) : null;
-            const abierta = faltaSel === f.id;
+            const cob = estadoCobertura(t?.inicio, t?.fin);
+            const abierta = faltaSel === f.id && cob === 'cubrible';
             return (
               <div key={f.id} className={`card ${abierta ? 'border-marca-500' : ''}`}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -63,8 +65,9 @@ export default async function Ausencias({ searchParams }: { searchParams: Promis
                   </div>
                   <div className="flex items-center gap-2">
                     <Estado valor={f.estado} />
-                    {restan !== null && <Badge tono={restan < 0 ? 'rojo' : 'ambar'}>{restan < 0 ? `ventana vencida hace ${-restan} min` : `quedan ${restan} min`}</Badge>}
-                    {asigna && !abierta && <a href={`/panel/ausencias?falta=${f.id}`} className="btn-primario btn-chico">Buscar cubrefaltas</a>}
+                    {cob !== 'cubrible' && <Badge tono="gris">{TEXTO_NO_CUBRIBLE[cob]}: sólo se puede justificar</Badge>}
+                    {cob === 'cubrible' && restan !== null && <Badge tono={restan < 0 ? 'rojo' : 'ambar'}>{restan < 0 ? `ventana vencida hace ${-restan} min` : `quedan ${restan} min`}</Badge>}
+                    {asigna && !abierta && cob === 'cubrible' && <a href={`/panel/ausencias?falta=${f.id}`} className="btn-primario btn-chico">Buscar cubrefaltas</a>}
                     {asigna && <FormAccion accion={justificarFalta} boton="Justificar" botonClase="btn-secundario btn-chico" className="" confirmar="¿Marcar la falta como justificada (no se cubre)?"><input type="hidden" name="falta_id" value={f.id} /></FormAccion>}
                   </div>
                 </div>
