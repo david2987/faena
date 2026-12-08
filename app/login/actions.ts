@@ -5,6 +5,7 @@ import { accesoBloqueado, claveCampo, ipCliente, limpiarFallos, MENSAJE_BLOQUEO,
 import { COOKIE_EMPRESA, destinoPorSuperficie, emailDeCelular, empresaSuspendida, getPerfil, type Resultado } from '@/lib/auth';
 import { esRutaInterna } from '@/lib/formato';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { COOKIE_ULTIMO_USO } from '@/lib/domain/sesion';
 import { createClient } from '@/lib/supabase/server';
 import { leer } from '@/lib/validacion';
 import { z } from 'zod';
@@ -86,6 +87,7 @@ export async function ingresarCampo(_: Resultado<unknown> | null, fd: FormData):
     return { ok: false, error: suspendida ? mensajeSuspendida(suspendida) : 'Tu usuario no tiene acceso activo' };
   }
   (await cookies()).set(COOKIE_EMPRESA, empresa, { path: '/', maxAge: 60 * 60 * 24 * 365, sameSite: 'lax', secure: true });
+  (await cookies()).delete(COOKIE_ULTIMO_USO); // el contador de inactividad arranca de cero
   redirect(destinoSeguro(fd.get('next')) ?? '/campo');
 }
 

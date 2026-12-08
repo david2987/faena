@@ -11,8 +11,8 @@ import { ingresarCampo } from '../../login/actions';
 
 export const metadata = { title: 'Ingresar · Campo' };
 
-export default async function LoginCampo({ searchParams }: { searchParams: Promise<{ next?: string; empresa?: string; suspendida?: string }> }) {
-  const { next, empresa, suspendida } = await searchParams;
+export default async function LoginCampo({ searchParams }: { searchParams: Promise<{ next?: string; empresa?: string; suspendida?: string; motivo?: string }> }) {
+  const { next, empresa, suspendida, motivo } = await searchParams;
   // El código llega en el enlace que comparte la oficina (?empresa=LIMSUR), en el subdominio
   // (limsur.jornix.app) o queda recordado del último ingreso
   const marca = await empresaDelHost();
@@ -30,6 +30,7 @@ export default async function LoginCampo({ searchParams }: { searchParams: Promi
 
         <div className="mt-10 w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl ring-1 ring-white/10 dark:bg-zinc-900">
 {suspendida && <div className="mb-5"><Aviso tono="error">La cuenta de tu empresa está suspendida. Comunicate con la administración de tu empresa.</Aviso></div>}
+          {motivo === 'inactividad' && !suspendida && <div className="mb-5"><Aviso>Por seguridad se cerró tu sesión tras 12 horas sin uso. Volvé a ingresar.</Aviso></div>}
           <FormAccion accion={ingresarCampo} boton="Entrar" botonClase="btn-primario w-full py-3.5 text-base" className="space-y-5">
             <input type="hidden" name="next" value={next ?? ''} />
             <div>
