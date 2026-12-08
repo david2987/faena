@@ -5,11 +5,31 @@ import { requirePermiso } from '@/lib/auth';
 import { q } from '@/lib/consultas';
 import { ETIQUETAS_PARAMETROS, PARAMETROS_POR_DEFECTO, type ParametrosCosto } from '@/lib/domain/cotizador';
 import { dinero, fecha, fechaHora } from '@/lib/formato';
+import { fechaLocal } from '@/lib/domain/tz';
 import { createClient } from '@/lib/supabase/server';
 import { guardarCotizacion, nuevaVersionParametros } from './actions';
+import { PresupuestoTrabajo } from './PresupuestoTrabajo';
 import { Simulador } from './Simulador';
 
 export const metadata = { title: 'Cotizador' };
+
+/** Segunda opción: presupuesto de monto cerrado con el formato de propuesta de la empresa. */
+async function Presupuesto() {
+  const perfil = await requirePermiso('cotizador.usar');
+  const supabase = await createClient();
+  const { data: e } = await supabase.from('empresas').select('direccion, telefono, email').eq('id', perfil.empresa_id).maybeSingle();
+  const c = perfil.empresa.config;
+  return (
+    <PresupuestoTrabajo
+      empresa={{ nombre: perfil.empresa.nombre, moneda: perfil.empresa.moneda, direccion: e?.direccion ?? '', telefono: e?.telefono ?? '', email: e?.email ?? '' }}
+      defectos={{
+        localidad: c.presupuesto_localidad ?? '', valorHora: c.presupuesto_valor_hora ?? 0, anticipoPct: c.presupuesto_anticipo_pct ?? 30,
+        validezDias: c.presupuesto_validez_dias || 5, formaPago: c.presupuesto_forma_pago || 'Transferencia bancaria / efectivo / e-cheq',
+      }}
+      hoy={fechaLocal(new Date(), perfil.empresa.zona_horaria)}
+    />
+  );
+}
 
 export default async function Cotizador({ searchParams }: { searchParams: Promise<Record<string, string>> }) {
   const perfil = await requirePermiso('cotizador.usar');
@@ -28,7 +48,7 @@ export default async function Cotizador({ searchParams }: { searchParams: Promis
   return (
     <div>
       <Encabezado titulo="Cotizador paramétrico" descripcion={`Cotizar en la visita, no días después. Parámetros v${vigente?.version ?? '—'}.`} />
-      <Pestanas activa={vista} items={[{ clave: 'nueva', label: 'Nueva cotización', href: '/panel/cotizador' }, { clave: 'propuestas', label: `Propuestas (${cotizaciones?.length ?? 0})`, href: '/panel/cotizador?vista=propuestas' }, { clave: 'parametros', label: 'Parámetros de costo', href: '/panel/cotizador?vista=parametros' }]} />
+      <Pestanas activa={vista} items={[{ clave: 'nueva', label: 'Nueva cotización', href: '/panel/cotizador' }, { clave: 'presupuesto', label: 'Presupuesto por trabajo', href: '/panel/cotizador?vista=presupuesto' }, { clave: 'propuestas', label: `Propuestas (${cotizaciones?.length ?? 0})`, href: '/panel/cotizador?vista=propuestas' }, { clave: 'parametros', label: 'Parámetros de costo', href: '/panel/cotizador?vista=parametros' }]} />
 
       {vista === 'nueva' && (
         <FormAccion accion={guardarCotizacion} boton="Guardar propuesta">
@@ -42,6 +62,8 @@ export default async function Cotizador({ searchParams }: { searchParams: Promis
           </div>
         </FormAccion>
       )}
+
+      {vista === 'presupuesto' && <Presupuesto />}
 
       {vista === 'propuestas' && ((cotizaciones ?? []).length === 0 ? <Vacio>Sin propuestas.</Vacio> : (
         <div className="tabla-wrap"><table>

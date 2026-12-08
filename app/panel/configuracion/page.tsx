@@ -35,6 +35,7 @@ export default async function Configuracion() {
           </div>
           <div><label>CUIT</label><input name="cuit" defaultValue={e?.cuit ?? ''} className="input" /></div>
           <div><label>Teléfono</label><input name="telefono" defaultValue={e?.telefono ?? ''} className="input" /></div>
+          <div><label>Email</label><input name="email" type="email" defaultValue={e?.email ?? ''} className="input" /></div>
           <div className="md:col-span-2"><label>Dirección (membrete)</label><input name="direccion" defaultValue={e?.direccion ?? ''} className="input" /></div>
           <div><label>Zona horaria</label><input name="zona_horaria" defaultValue={e?.zona_horaria} className="input" /></div>
           <div><label>Moneda</label><select name="moneda" defaultValue={e?.moneda} className="input"><option>ARS</option><option>USD</option><option>UYU</option><option>CLP</option><option>MXN</option><option>PEN</option><option>COP</option><option>EUR</option></select></div>
@@ -48,6 +49,15 @@ export default async function Configuracion() {
           <div><label>Período de liquidación</label><select name="periodo_liquidacion" defaultValue={c.periodo_liquidacion} className="input"><option value="semanal">Semanal</option><option value="quincenal">Quincenal</option><option value="mensual">Mensual</option></select></div>
           <Num k="recargo_extra_pct" l="Recargo horas extra %" /><Num k="recargo_nocturno_pct" l="Adicional nocturno %" /><Num k="recargo_feriado_pct" l="Recargo feriado %" />
           <Num k="ventana_cobertura_min" l="Ventana de cobertura (min)" ayuda="Tiempo para cubrir una falta" />
+        </div>
+        <div className="card grid gap-3 md:grid-cols-4">
+          <h2 className="md:col-span-4">Presupuestos por trabajo</h2>
+          <p className="muted -mt-2 text-sm md:col-span-4">Valores que se cargan solos en Cotizador → Presupuesto por trabajo. El pie del PDF usa el nombre, la dirección, el teléfono y el email de arriba.</p>
+          <div><label>Localidad</label><input name="presupuesto_localidad" defaultValue={c.presupuesto_localidad ?? ''} className="input" placeholder="Rosario" /></div>
+          <div><label>Valor hora adicional</label><input name="presupuesto_valor_hora" type="number" step="any" defaultValue={c.presupuesto_valor_hora ?? ''} className="input" /></div>
+          <div><label>Anticipo para reservar (%)</label><input name="presupuesto_anticipo_pct" type="number" step="any" defaultValue={c.presupuesto_anticipo_pct ?? 30} className="input" /></div>
+          <div><label>Validez (días)</label><input name="presupuesto_validez_dias" type="number" defaultValue={c.presupuesto_validez_dias ?? 5} className="input" /></div>
+          <div className="md:col-span-4"><label>Forma de pago</label><input name="presupuesto_forma_pago" defaultValue={c.presupuesto_forma_pago ?? 'Transferencia bancaria / efectivo / e-cheq'} className="input" /></div>
         </div>
         <div className="card grid gap-3 md:grid-cols-4">
           <h2 className="md:col-span-4">Reglas de fichaje, stock y reclamos</h2>

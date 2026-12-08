@@ -29,6 +29,11 @@ const esquemaConfig = z.object({
   direccion: textoLibre(300),
   telefono: textoLibre(50),
   email: textoLibre(320),
+  presupuesto_localidad: textoLibre(100),
+  presupuesto_forma_pago: textoLibre(200),
+  presupuesto_valor_hora: numero('Valor hora adicional inválido'),
+  presupuesto_anticipo_pct: numero('Anticipo inválido').refine((v) => v <= 100, { error: 'Anticipo: máximo 100 %' }),
+  presupuesto_validez_dias: numero('Validez inválida'),
   zona_horaria: textoLibre(64).refine((v) => !v || zonaHorariaValida(v), { error: 'Zona horaria inválida' }),
   moneda: z.union([z.literal(''), z.string().regex(/^[A-Z]{3}$/, { error: 'Moneda inválida (código de 3 letras, ej. ARS)' })]).optional().transform((v) => v || 'ARS'),
 });
@@ -46,6 +51,11 @@ export async function guardarConfiguracion(_: R | null, fd: FormData): Promise<R
   config.periodo_liquidacion = d.periodo_liquidacion;
   config.selfie_modo = d.selfie_modo;
   config.exigir_selfie = d.selfie_modo !== 'nunca'; // compatibilidad
+  config.presupuesto_localidad = d.presupuesto_localidad;
+  config.presupuesto_forma_pago = d.presupuesto_forma_pago;
+  config.presupuesto_valor_hora = d.presupuesto_valor_hora;
+  config.presupuesto_anticipo_pct = d.presupuesto_anticipo_pct;
+  config.presupuesto_validez_dias = d.presupuesto_validez_dias || 5;
   if (d.ventana_sin_senal_h < 1 || d.ventana_sin_senal_h > 720) return { ok: false, error: 'Ventana sin señal: entre 1 y 720 h' };
   const supabase = await createClient();
   const { error } = await supabase.from('empresas').update({

@@ -25,6 +25,12 @@ export interface ConfigEmpresa {
   recargo_nocturno_pct: number;
   recargo_feriado_pct: number;
   reclamos_limite_hora: number;
+  /** Valores por defecto del presupuesto por trabajo (cotizador). */
+  presupuesto_localidad?: string;
+  presupuesto_valor_hora?: number;
+  presupuesto_anticipo_pct?: number;
+  presupuesto_validez_dias?: number;
+  presupuesto_forma_pago?: string;
 }
 
 export interface Perfil {
