@@ -39,6 +39,13 @@ export const numero = (error = 'Número inválido') =>
     z.coerce.number({ error }).refine(Number.isFinite, { error }).min(0, { error: 'No puede ser negativo' }),
   );
 
+/** Entero no negativo opcional; vacío o ausente → null (p. ej. "sin límite"). */
+export const enteroOpc = (error = 'Número inválido') =>
+  z.preprocess(
+    (v) => (v === '' || v == null ? null : v),
+    z.coerce.number({ error }).int({ error }).min(0, { error: 'No puede ser negativo' }).nullable(),
+  );
+
 /** Ruta interna de la app (evita redirecciones a otros sitios). */
 export const rutaInterna = (porDefecto?: string) => {
   const r = z.string().refine((v) => esRutaInterna(v), { error: 'Ruta inválida' });

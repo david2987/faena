@@ -1,3 +1,4 @@
+import { LogoEmpresa } from '@/components/Logo';
 import { notFound } from 'next/navigation';
 import { FormAccion } from '@/components/FormAccion';
 import { Imprimir } from '@/components/Imprimir';
@@ -28,7 +29,7 @@ export default async function Propuesta({ params }: { params: Promise<{ id: stri
       </div>
       <div className="card space-y-6 p-8">
         <div className="flex justify-between border-b pb-4">
-          <div><div className="text-xl font-bold">{perfil.empresa.nombre}</div><div className="muted">Propuesta comercial</div></div>
+          <div><LogoEmpresa path={perfil.empresa.logo_path} nombre={perfil.empresa.nombre} className="mb-2 h-12 max-w-48" /><div className="text-xl font-bold">{perfil.empresa.nombre}</div><div className="muted">Propuesta comercial</div></div>
           <div className="text-right"><div className="text-lg font-semibold">N° {c.numero}</div><div className="muted">{fecha(c.created_at, perfil.empresa.zona_horaria)}</div><span className="no-print"><Estado valor={c.estado} /></span></div>
         </div>
         <div><div className="muted text-sm">Para</div><div className="text-lg font-medium">{c.destinatario}</div></div>

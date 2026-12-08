@@ -35,9 +35,40 @@ export interface EmpresaPlataforma {
   suspendida_motivo: string | null;
   suspendida_en: string | null;
   created_at: string;
+  plan: string;
+  plan_nombre: string;
+  es_prueba: boolean;
+  vence_el: string | null;
   usuarios: number;
   empleados_activos: number;
   sitios: number;
   fichajes_30d: number;
   ultimo_fichaje: string | null;
+}
+
+export interface Plan {
+  clave: string;
+  nombre: string;
+  descripcion: string | null;
+  precio_mensual: number | null;
+  moneda: string;
+  max_empleados: number | null;
+  max_sitios: number | null;
+  max_usuarios: number | null;
+  dias_prueba: number | null;
+  dias_gracia: number;
+  orden: number;
+  activo: boolean;
+}
+
+export interface PagoEmpresa {
+  id: string;
+  fecha: string;
+  monto: number;
+  moneda: string;
+  plan: string | null;
+  cubre_hasta: string;
+  medio: string | null;
+  nota: string | null;
+  created_at: string;
 }

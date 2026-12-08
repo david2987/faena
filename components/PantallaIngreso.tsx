@@ -1,10 +1,13 @@
 import { Check, CheckCircle2 } from 'lucide-react';
 import Link from 'next/link';
-import { Isotipo, Logo } from './Logo';
+import type { MarcaEmpresa } from '@/lib/subdominio';
+import { Isotipo, Logo, LogoEmpresa } from './Logo';
 
 /** Pantalla de ingreso dividida: panel de marca a la izquierda y formulario a la derecha. */
-export function PantallaIngreso({ titulo, subtitulo, puntos, children, pie }: {
+export function PantallaIngreso({ titulo, subtitulo, puntos, children, pie, marca }: {
   titulo: string; subtitulo: string; puntos: string[]; children: React.ReactNode; pie?: React.ReactNode;
+  /** Empresa del subdominio: su logo reemplaza al isotipo sobre el formulario. */
+  marca?: MarcaEmpresa | null;
 }) {
   return (
     <main className="grid min-h-screen lg:grid-cols-[1.05fr_1fr]">
@@ -38,7 +41,8 @@ export function PantallaIngreso({ titulo, subtitulo, puntos, children, pie }: {
       <section className="flex flex-col bg-white px-6 py-10 sm:px-12 dark:bg-zinc-950">
         <Link href="/" className="lg:hidden" aria-label="Inicio"><Logo /></Link>
         <div className="mx-auto flex w-full max-w-sm flex-1 flex-col justify-center py-10">
-          <Isotipo className="mb-8 hidden size-11 lg:block" />
+          {marca?.logo_path ? <LogoEmpresa path={marca.logo_path} nombre={marca.nombre} className="mb-8 h-14 max-w-56" />
+            : <Isotipo className="mb-8 hidden size-11 lg:block" />}
           <h1 className="text-3xl">{titulo}</h1>
           <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">{subtitulo}</p>
           <div className="mt-8">{children}</div>

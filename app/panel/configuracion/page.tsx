@@ -1,21 +1,28 @@
 import { FormAccion } from '@/components/FormAccion';
-import { Encabezado } from '@/components/ui';
+import { textoVencimiento, UsoPlan } from '@/components/Plan';
+import { Badge, Encabezado } from '@/components/ui';
 import { requirePermiso } from '@/lib/auth';
+import { getMiPlan } from '@/lib/cuenta';
 import { modoSelfie } from '@/lib/domain/fichaje';
-import { fecha } from '@/lib/formato';
+import { dinero, fecha, hoyLocal } from '@/lib/formato';
+import { urlLogo } from '@/lib/logo';
 import { createClient } from '@/lib/supabase/server';
-import { agregarFeriado, agregarZona, guardarConfiguracion, quitarFeriado } from './actions';
+import { agregarFeriado, agregarZona, guardarConfiguracion, ocultarPrimerosPasos, quitarFeriado, quitarLogo, subirLogo } from './actions';
 
 export const metadata = { title: 'Configuración' };
 
 export default async function Configuracion() {
   const perfil = await requirePermiso('configuracion.gestionar');
   const supabase = await createClient();
-  const [{ data: e }, { data: zonas }, { data: feriados }] = await Promise.all([
+  const [{ data: e }, { data: zonas }, { data: feriados }, plan, { data: pagos }] = await Promise.all([
     supabase.from('empresas').select('*').eq('id', perfil.empresa_id).single(),
     supabase.from('zonas').select('*').order('nombre'),
     supabase.from('feriados').select('*').gte('fecha', new Date(Date.now() - 365 * 86400000).toISOString().slice(0, 10)).order('fecha'),
+    getMiPlan(),
+    supabase.from('pagos_empresa').select('id, fecha, monto, moneda, cubre_hasta, medio').order('fecha', { ascending: false }).limit(12),
   ]);
+  const logo = urlLogo(perfil.empresa.logo_path);
+  const vence = plan ? textoVencimiento(plan, hoyLocal(perfil.empresa.zona_horaria)) : null;
   const c = perfil.empresa.config;
   const Num = ({ k, l, ayuda }: { k: keyof typeof c; l: string; ayuda?: string }) => (
     <div><label>{l}</label><input name={k} type="number" step="any" defaultValue={c[k] as number} className="input" />{ayuda && <p className="mt-1 text-xs text-zinc-500">{ayuda}</p>}</div>
@@ -23,7 +30,51 @@ export default async function Configuracion() {
   const Chk = ({ k, l }: { k: keyof typeof c; l: string }) => <label className="flex items-center gap-2 font-normal"><input type="checkbox" name={k} defaultChecked={!!c[k]} />{l}</label>;
   return (
     <div className="space-y-6">
-      <Encabezado titulo="Configuración de la empresa" />
+      <Encabezado titulo="Configuración de la empresa">
+        {c.onboarding_oculto && (
+          <FormAccion accion={ocultarPrimerosPasos} boton="Mostrar primeros pasos" botonClase="btn-secundario btn-chico" className="">
+            <input type="hidden" name="mostrar" value="1" />
+          </FormAccion>
+        )}
+      </Encabezado>
+
+      {plan && (
+        <div id="plan" className="card scroll-mt-24">
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            <h2>Plan {plan.nombre}</h2>
+            {plan.es_prueba && <Badge tono="azul">prueba</Badge>}
+            {plan.precio_mensual != null && plan.precio_mensual > 0 && <span className="muted text-sm">{dinero(plan.precio_mensual, plan.moneda)} por mes</span>}
+            <span className="muted ml-auto text-sm">{vence ?? 'Sin vencimiento'}</span>
+          </div>
+          <UsoPlan plan={plan} />
+          <p className="muted mt-4 text-xs">Al llegar a un límite no se pueden dar de alta más empleados, sitios o usuarios de oficina. Nada se borra. Para cambiar de plan o renovar, escribinos.</p>
+          {(pagos ?? []).length > 0 && (
+            <div className="tabla-wrap mt-4">
+              <table>
+                <thead><tr><th>Pago</th><th className="text-right">Monto</th><th>Cubre hasta</th><th>Medio</th></tr></thead>
+                <tbody>{(pagos ?? []).map((p) => (
+                  <tr key={p.id}><td>{fecha(p.fecha)}</td><td className="text-right tabular-nums">{dinero(p.monto, p.moneda)}</td><td>{fecha(p.cubre_hasta)}</td><td>{p.medio ?? '—'}</td></tr>
+                ))}</tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      <div id="logo" className="card scroll-mt-24">
+        <h2 className="mb-1">Logo</h2>
+        <p className="muted mb-4 text-sm">Aparece en el panel, en el ingreso de la empresa y en remitos, propuestas, órdenes de compra e informes. PNG, JPG o WEBP de hasta 1 MB, idealmente con fondo transparente.</p>
+        <div className="flex flex-wrap items-center gap-6">
+          <div className="grid h-20 w-48 place-items-center rounded-xl border border-dashed border-zinc-300 bg-zinc-50 p-2 dark:border-zinc-700 dark:bg-white/5">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            {logo ? <img src={logo} alt={`Logo de ${perfil.empresa.nombre}`} className="max-h-full max-w-full object-contain" /> : <span className="muted text-xs">Sin logo</span>}
+          </div>
+          <FormAccion accion={subirLogo} boton={logo ? 'Reemplazar logo' : 'Subir logo'} resetear className="flex flex-wrap items-center gap-3">
+            <input type="file" name="logo" accept="image/png,image/jpeg,image/webp" required className="input max-w-72" />
+          </FormAccion>
+          {logo && <FormAccion accion={quitarLogo} boton="Quitar" botonClase="btn-secundario btn-chico" className="" confirmar="¿Quitar el logo?" />}
+        </div>
+      </div>
       <FormAccion accion={guardarConfiguracion} boton="Guardar configuración">
         <div className="card grid gap-3 md:grid-cols-4">
           <h2 className="md:col-span-4">Empresa</h2>

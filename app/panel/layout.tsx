@@ -1,9 +1,12 @@
 import { Bell, LogOut } from 'lucide-react';
 import Link from 'next/link';
-import { Isotipo } from '@/components/Logo';
+import { Isotipo, LogoEmpresa } from '@/components/Logo';
+import { AvisoVencimiento } from '@/components/Plan';
 import { TemaToggle } from '@/components/TemaToggle';
 import { Avatar } from '@/components/ui';
 import { requirePerfil } from '@/lib/auth';
+import { getMiPlan } from '@/lib/cuenta';
+import { hoyLocal } from '@/lib/formato';
 import { areasVisibles, titulosPorRuta } from '@/lib/navegacion';
 import { createClient } from '@/lib/supabase/server';
 import { salir } from '../login/actions';
@@ -14,7 +17,11 @@ export default async function PanelLayout({ children }: { children: React.ReactN
   const perfil = await requirePerfil('panel');
   const areas = areasVisibles(perfil.permisos);
   const supabase = await createClient();
-  const { count } = await supabase.from('notificaciones').select('id', { count: 'exact', head: true }).eq('leida', false);
+  const gestionaCuenta = perfil.permisos.has('configuracion.gestionar');
+  const [{ count }, plan] = await Promise.all([
+    supabase.from('notificaciones').select('id', { count: 'exact', head: true }).eq('leida', false),
+    gestionaCuenta ? getMiPlan() : null,
+  ]);
 
   const lateral = (
     <div className="flex h-full flex-col">
@@ -27,6 +34,11 @@ export default async function PanelLayout({ children }: { children: React.ReactN
             <div className="truncate text-xs text-zinc-400">{perfil.empresa.nombre}</div>
           </div>
         </Link>
+        {perfil.empresa.logo_path && (
+          <div className="mt-3 rounded-xl bg-white px-3 py-2">
+            <LogoEmpresa path={perfil.empresa.logo_path} nombre={perfil.empresa.nombre} className="h-9 max-w-full object-center mx-auto" />
+          </div>
+        )}
       </div>
 
       {/* Menú */}
@@ -72,6 +84,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
         <div className="relative h-full">{lateral}</div>
       </aside>
 
+      {plan && <AvisoVencimiento plan={plan} hoy={hoyLocal(perfil.empresa.zona_horaria)} />}
       <header className="no-print sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-zinc-950/[0.06] bg-white/75 px-4 backdrop-blur-xl lg:px-8 dark:border-white/[0.06] dark:bg-zinc-950/75">
         <MenuMovil>{lateral}</MenuMovil>
         <TituloSeccion titulos={titulosPorRuta()} />
