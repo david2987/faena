@@ -90,3 +90,6 @@ export function titulosPorRuta(): Record<string, [string, string]> {
   out['/panel/ayuda'] = ['Cuenta', 'Ayuda y soporte'];
   return out;
 }
+
+/** Cookie que recuerda si el menú lateral del panel está contraído (la lee el layout para no parpadear). */
+export const COOKIE_MENU = 'jx_menu';

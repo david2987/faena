@@ -1,7 +1,8 @@
 'use client';
-import { Menu, X } from 'lucide-react';
+import { Menu, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { COOKIE_MENU } from '@/lib/navegacion';
 
 /** Título de la sección actual (área / sección) según la ruta. */
 export function TituloSeccion({ titulos }: { titulos: Record<string, [string, string]> }) {
@@ -45,5 +46,25 @@ export function MenuMovil({ children }: { children: React.ReactNode }) {
         </div>
       </div>
     </>
+  );
+}
+
+/**
+ * Contrae / expande el menú lateral (pantallas grandes). Cambia el atributo data-menu del
+ * contenedor del panel: el ancho del menú y del contenido se resuelven con CSS.
+ */
+export function BotonMenu() {
+  const alternar = (e: React.MouseEvent<HTMLButtonElement>) => {
+    const raiz = e.currentTarget.closest<HTMLElement>('[data-menu]');
+    if (!raiz) return;
+    const colapsado = raiz.dataset.menu !== 'colapsado';
+    raiz.dataset.menu = colapsado ? 'colapsado' : 'abierto';
+    document.cookie = `${COOKIE_MENU}=${colapsado ? 'colapsado' : 'abierto'}; path=/; max-age=31536000; samesite=lax`;
+  };
+  return (
+    <button type="button" onClick={alternar} className="btn-icono -ml-2 hidden lg:grid" title="Contraer o expandir el menú" aria-label="Contraer o expandir el menú">
+      <PanelLeftClose className="size-[18px] group-data-[menu=colapsado]/panel:hidden" />
+      <PanelLeftOpen className="hidden size-[18px] group-data-[menu=colapsado]/panel:block" />
+    </button>
   );
 }
