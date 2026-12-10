@@ -41,7 +41,7 @@ export default async function PanelLayout({ children }: { children: React.ReactN
         </Link>
         {perfil.empresa.logo_path && (
           <div title={perfil.empresa.nombre}
-            className="mt-4 flex items-center justify-center rounded-2xl bg-white p-2.5 shadow-lg shadow-black/30 ring-1 ring-white/10 lg:group-data-[menu=colapsado]/panel:mx-auto lg:group-data-[menu=colapsado]/panel:mt-3 lg:group-data-[menu=colapsado]/panel:size-12 lg:group-data-[menu=colapsado]/panel:rounded-xl lg:group-data-[menu=colapsado]/panel:p-1" style={{ height: '120px',justifySelf: 'center', width: '120px' }}>
+            className="mt-4 flex items-center justify-center rounded-2xl bg-white p-2.5 shadow-lg shadow-black/30 ring-1 ring-white/10 lg:group-data-[menu=colapsado]/panel:mx-auto lg:group-data-[menu=colapsado]/panel:mt-3 lg:group-data-[menu=colapsado]/panel:size-12 lg:group-data-[menu=colapsado]/panel:rounded-xl lg:group-data-[menu=colapsado]/panel:p-1" style={{ height: '50%',justifySelf: 'center' }}>
             <LogoEmpresa path={perfil.empresa.logo_path} nombre={perfil.empresa.nombre} className="h-full w-full object-center" />
           </div>
         )}
