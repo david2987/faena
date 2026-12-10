@@ -74,7 +74,7 @@ export default async function FichaEmpleado({ params }: { params: Promise<{ id: 
                 <label>{acceso ? 'PIN nuevo' : 'PIN (6 dígitos)'}</label>
                 <input name="pin" inputMode="numeric" pattern="\d{6}" maxLength={6} required={!acceso} placeholder={acceso ? 'Vacío = no cambia' : ''} className="input" autoComplete="off" />
               </div>
-              <div><label>Rol</label><select name="rol_id" defaultValue={acceso?.rol_id ?? ''} className="input">{(roles ?? []).map((ro) => <option key={ro.id} value={ro.id}>{ro.nombre}</option>)}</select></div>
+              <div><label>Rol</label>{/* key: al guardar, React 19 reinicia el formulario al valor con el que se montó el select; con la key se vuelve a montar con el rol guardado */}<select key={acceso?.rol_id ?? 'nuevo'} name="rol_id" defaultValue={acceso?.rol_id ?? ''} className="input">{(roles ?? []).map((ro) => <option key={ro.id} value={ro.id}>{ro.nombre}</option>)}</select></div>
               {acceso && <p className="muted text-xs sm:col-span-3">Cambiá sólo lo que necesites. Para cambiar el rol no hace falta el PIN. Para cambiar el celular escribí también un PIN (puede ser el mismo de antes).</p>}
             </FormAccion>
           )}
