@@ -2,10 +2,12 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { DOMINIO_CAMPO, errorDe, type Resultado } from '@/lib/auth';
+import { numeroWhatsapp } from '@/lib/domain/avisos';
 import { requireAdminPlataforma } from '@/lib/plataforma';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { mensajeAuth } from '@/lib/usuarios';
+import { configWhatsapp, enviarPlantilla } from '@/lib/whatsapp';
 import { enteroOpc, fecha, fechaOpc, id, leer, numero, texto, textoLibre, textoOpc } from '@/lib/validacion';
 
 type R = Resultado<unknown>;
@@ -156,4 +158,18 @@ export async function guardarPlan(_: R | null, fd: FormData): Promise<R> {
   if (error) return { ok: false, error: errorDe(error) };
   revalidatePath('/admin', 'layout');
   return { ok: true, mensaje: `Plan ${d.nombre} guardado` };
+}
+
+/** Mensaje de prueba por WhatsApp a un número (backoffice: verificar la integración). */
+export async function probarWhatsapp(_: R | null, fd: FormData): Promise<R> {
+  await requireAdminPlataforma();
+  const c = configWhatsapp();
+  if (!c) return { ok: false, error: 'Faltan WHATSAPP_TOKEN y/o WHATSAPP_PHONE_ID en el servidor' };
+  const numero = numeroWhatsapp(String(fd.get('numero') ?? '').slice(0, 40));
+  if (!numero) return { ok: false, error: 'Número inválido' };
+  const plantilla = fd.get('plantilla') === 'hello_world' ? 'hello_world' : c.plantilla;
+  const params = plantilla === 'hello_world' ? [] : ['Jornix', 'Mensaje de prueba', 'Si te llegó, los avisos por WhatsApp funcionan.'];
+  const r = await enviarPlantilla(c, numero, params, plantilla);
+  if (!r.ok) return { ok: false, error: `Meta rechazó el envío: ${r.error}` };
+  return { ok: true, mensaje: `Meta aceptó el mensaje (${r.id ?? 'sin id'}). Si no llega: el número tiene que tener WhatsApp y, con un número de prueba de Meta, estar en la lista de destinatarios permitidos.` };
 }

@@ -2,6 +2,7 @@
 import { revalidatePath } from 'next/cache';
 import { DOMINIO_CAMPO, errorDe, requirePermiso, type Resultado } from '@/lib/auth';
 import { TODOS_LOS_PERMISOS } from '@/lib/domain/permisos';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { altaUsuario } from '@/lib/usuarios';
 import { id, idsDe, leer, texto } from '@/lib/validacion';
@@ -112,4 +113,31 @@ export async function crearRol(_: R | null, fd: FormData): Promise<R> {
   if (error) return { ok: false, error: error.code === '23505' ? 'Ya existe un rol con ese nombre' : errorDe(error) };
   revalidatePath('/panel/usuarios');
   return { ok: true, mensaje: 'Rol creado: asignale permisos' };
+}
+
+/**
+ * Quita el doble factor de un usuario que perdió el celular. Lo hace la Dirección (usuarios.gestionar)
+ * con service role, sólo sobre usuarios que ve por RLS (de su empresa), y queda en auditoría.
+ */
+export async function quitarDobleFactor(_: R | null, fd: FormData): Promise<R> {
+  const perfil = await requirePermiso('usuarios.gestionar');
+  const p = leer(z.object({ id: id('Usuario inválido') }), fd);
+  if (!p.ok) return p;
+  if (p.data.id === perfil.id) return { ok: false, error: 'El tuyo lo desactivás desde Mi cuenta' };
+  const supabase = await createClient();
+  const { data: u } = await supabase.from('perfiles').select('id, nombre').eq('id', p.data.id).maybeSingle();
+  if (!u) return { ok: false, error: 'Usuario inexistente' };
+  const admin = createAdminClient();
+  const { data: lista, error } = await admin.auth.admin.mfa.listFactors({ userId: u.id });
+  if (error) return { ok: false, error: errorDe(error) };
+  for (const f of lista?.factors ?? []) {
+    const r = await admin.auth.admin.mfa.deleteFactor({ userId: u.id, id: f.id });
+    if (r.error) return { ok: false, error: errorDe(r.error) };
+  }
+  await admin.from('auditoria').insert({
+    empresa_id: perfil.empresa_id, modulo: 'administracion', tabla: 'auth.mfa_factors', registro_id: u.id,
+    accion: 'DELETE', antes: { factores: (lista?.factors ?? []).length }, despues: null, usuario_id: perfil.id,
+  });
+  revalidatePath('/panel/usuarios');
+  return { ok: true, mensaje: `Doble factor quitado a ${u.nombre}. Si la empresa lo exige, lo va a tener que activar de nuevo al entrar.` };
 }

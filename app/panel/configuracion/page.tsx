@@ -7,7 +7,7 @@ import { modoSelfie } from '@/lib/domain/fichaje';
 import { dinero, fecha, hoyLocal } from '@/lib/formato';
 import { urlLogo } from '@/lib/logo';
 import { createClient } from '@/lib/supabase/server';
-import { agregarFeriado, agregarZona, guardarConfiguracion, ocultarPrimerosPasos, quitarFeriado, quitarLogo, subirLogo } from './actions';
+import { agregarFeriado, agregarZona, guardarConfiguracion, guardarSeguridadAvisos, ocultarPrimerosPasos, quitarFeriado, quitarLogo, subirLogo } from './actions';
 
 export const metadata = { title: 'Configuración' };
 
@@ -21,6 +21,16 @@ export default async function Configuracion() {
     getMiPlan(),
     supabase.from('pagos_empresa').select('id, fecha, monto, moneda, cubre_hasta, medio').order('fecha', { ascending: false }).limit(12),
   ]);
+  const { data: envios } = await supabase.from('avisos_envios').select('canal, estado, error, actualizado_en')
+    .gte('created_at', new Date(Date.now() - 7 * 86400000).toISOString()).order('actualizado_en', { ascending: false }).limit(1000);
+  const resumen = (canal: string) => {
+    const xs = (envios ?? []).filter((x) => x.canal === canal);
+    const ok = xs.filter((x) => ['enviado', 'entregado', 'leido'].includes(x.estado)).length;
+    const err = xs.filter((x) => x.estado === 'error');
+    return { total: xs.length, ok, errores: err.length, ultimoError: err[0]?.error ?? null };
+  };
+  const rPush = resumen('push');
+  const rWa = resumen('whatsapp');
   const logo = urlLogo(perfil.empresa.logo_path);
   const vence = plan ? textoVencimiento(plan, hoyLocal(perfil.empresa.zona_horaria)) : null;
   const c = perfil.empresa.config;
@@ -79,6 +89,29 @@ export default async function Configuracion() {
           </div>
         </div>
       </div>
+      <div id="seguridad" className="card scroll-mt-24">
+        <h2 className="mb-1">Seguridad y avisos</h2>
+        <p className="muted mb-4 text-sm">Cada usuario activa el doble factor y elige sus canales de aviso en «Mi cuenta» (arriba a la derecha) o en «Más» de la app de campo.</p>
+        <FormAccion accion={guardarSeguridadAvisos} boton="Guardar">
+          <Chk k="exigir_2fa" l="Exigir autenticación de doble factor al personal de oficina (la app de campo sigue con el PIN)" />
+          <Chk k="whatsapp_activo" l="Permitir que los usuarios reciban los avisos por WhatsApp" />
+        </FormAccion>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          {[['Notificaciones push', rPush], ['WhatsApp', rWa]].map(([t, r]) => {
+            const x = r as typeof rPush;
+            return (
+              <div key={t as string} className="rounded-xl bg-zinc-50 p-3 text-sm dark:bg-white/5">
+                <div className="font-medium">{t as string} <span className="muted font-normal">· últimos 7 días</span></div>
+                {x.total === 0 ? <div className="muted">Sin envíos.</div> : (
+                  <div>{x.ok} enviados de {x.total}{x.errores > 0 && <span className="text-red-600 dark:text-red-400"> · {x.errores} con error</span>}</div>
+                )}
+                {x.ultimoError && <div className="muted mt-1 truncate text-xs" title={x.ultimoError}>Último error: {x.ultimoError}</div>}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
       <FormAccion accion={guardarConfiguracion} boton="Guardar configuración">
         <div className="card grid gap-3 md:grid-cols-4">
           <h2 className="md:col-span-4">Empresa</h2>

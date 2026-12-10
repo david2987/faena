@@ -30,6 +30,9 @@ Leyenda: ✅ implementado · 🟡 implementado sin verificar contra una base rea
 | Recibos y firma | `recibos`, funciones de preparar/publicar/firmar/aprobar/reemitir, constancia inmutable, recordatorio pg_cron | Recibos y firmas por prenómina, PDF en lote, OK de RRHH, reporte de firmas | Mis recibos, firma + PIN, conforme o en disconformidad | ✅ |
 | Reportes | — (lectura con RLS) | Catálogo de 21 reportes por área y permiso, período, sitio, indicadores, Excel y PDF | — | ✅ |
 | Sistema | roles, permisos, auditoría, notificaciones, realtime | Usuarios y roles, auditoría, configuración | — | 🟡 |
+| Avisos push y WhatsApp | `suscripciones_push`, `preferencias_aviso`, cola `avisos_envios` armada por trigger al crear cada aviso, disparo con pg_net, reintentos pg_cron | Mi cuenta (activar push, WhatsApp, aviso de prueba), Configuración → Seguridad y avisos, `/admin/canales` (chequeo contra Meta y prueba) | Más → Notificaciones; service worker muestra y abre el aviso | 🟡 |
+| Doble factor | TOTP de Supabase; con factor verificado y sesión `aal1` los helpers de RLS no dan acceso | Mi cuenta, código al ingresar, exigir por empresa, quitar a un usuario | — (campo sigue con PIN) | 🟡 |
+| Soporte con IA | `soporte_consultas` (registro y cupo) | Ayuda y soporte (asistente Claude con la documentación y el rol) | Más → Ayuda y soporte | 🟡 |
 
 ## Correcciones
 
@@ -110,10 +113,23 @@ Leyenda: ✅ implementado · 🟡 implementado sin verificar contra una base rea
   repartidor y a la oficina; vencido, el pedido queda «urgente de reparto» (prioridad urgente, pestaña
   Urgentes en el panel, marca roja en la app del repartidor) y vuelve a avisar.
 
+- `0021_avisos_push_whatsapp.sql`: cada aviso de `notificar()` también sale por push y/o WhatsApp según las
+  preferencias del usuario y si la empresa habilitó WhatsApp. La cola se despacha en `/api/avisos/despachar`
+  (Web Push con VAPID y cifrado aes128gcm propios, verificados con el vector de la RFC 8291; WhatsApp Cloud API
+  con plantilla). El webhook `/api/whatsapp/webhook` registra entregado/leído/falló.
+- `0022_doble_factor.sql`: `mfa_ok()` en todos los helpers de seguridad (también `es_plataforma_admin()`).
+- `0023_soporte_ia.sql`: registro de consultas al asistente y cupo (20/hora por usuario, 300/día por empresa).
+  Verificado en PGlite (`supabase/tests/avisos.test.ts`).
+
 ## Pendiente
 
 - ⏳ Ejecutar `0015_recibos.sql`, `0016_multiempresa.sql`, `0017_planes.sql`, `0018_cobertura_turno_terminado.sql`
-  `0019_pedidos_reparto.sql` y `0020_plazo_reparto.sql` en producción **antes** de desplegar esta versión de la app.
+  `0019_pedidos_reparto.sql`, `0020_plazo_reparto.sql`, `0021_avisos_push_whatsapp.sql`, `0022_doble_factor.sql` y
+  `0023_soporte_ia.sql` en producción **antes** de desplegar esta versión de la app.
+- ⏳ Avisos: claves VAPID, `AVISOS_SECRETO` + `sistema_parametros`, extensión `pg_net` (README → Puesta en marcha, paso 10).
+- ⏳ WhatsApp: cuenta de WhatsApp Business, número verificado, token, plantilla `aviso_jornix` aprobada y webhook.
+  Revisar en `/admin/canales` hasta que todo quede en verde y mandar una prueba real.
+- ⏳ Asistente de IA: cargar `ANTHROPIC_API_KEY` en el servidor.
 - ⏳ Definir los precios de los planes en `/admin/planes` (vienen vacíos, salvo Prueba).
 - ⏳ Subdominios: DNS comodín y ruta `*.dominio/*` del Worker en Cloudflare + `NEXT_PUBLIC_DOMINIO_BASE`.
 - ⏳ Crear el primer administrador de la plataforma (`npm run plataforma:admin`) y avisar a cada

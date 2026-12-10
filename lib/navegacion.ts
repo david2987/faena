@@ -86,5 +86,7 @@ export function titulosPorRuta(): Record<string, [string, string]> {
   const out: Record<string, [string, string]> = {};
   for (const a of AREAS) for (const s of a.secciones) out[`/panel${s.slug ? '/' + s.slug : ''}`] = [a.titulo, s.titulo];
   out['/panel/notificaciones'] = ['Empresa', 'Avisos'];
+  out['/panel/cuenta'] = ['Cuenta', 'Mi cuenta'];
+  out['/panel/ayuda'] = ['Cuenta', 'Ayuda y soporte'];
   return out;
 }

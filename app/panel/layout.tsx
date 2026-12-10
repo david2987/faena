@@ -1,4 +1,4 @@
-import { Bell, LogOut } from 'lucide-react';
+import { Bell, LifeBuoy, LogOut } from 'lucide-react';
 import Link from 'next/link';
 import { Isotipo, LogoEmpresa } from '@/components/Logo';
 import { AvisoVencimiento } from '@/components/Plan';
@@ -62,10 +62,10 @@ export default async function PanelLayout({ children }: { children: React.ReactN
       <div className="border-t border-white/[0.06] p-4">
         <div className="flex items-center gap-3 rounded-xl p-2">
           <Avatar nombre={perfil.nombre} className="size-9 text-xs ring-zinc-950" />
-          <div className="min-w-0 flex-1">
+          <Link href="/panel/cuenta" className="min-w-0 flex-1" title="Mi cuenta">
             <div className="truncate text-sm font-medium text-white">{perfil.nombre}</div>
             <div className="truncate text-xs text-zinc-400">{perfil.rol.nombre}</div>
-          </div>
+          </Link>
           <form action={salir}>
             <button title="Cerrar sesión" aria-label="Cerrar sesión"
               className="grid size-8 place-items-center rounded-lg text-zinc-400 transition hover:bg-white/10 hover:text-white">
@@ -97,15 +97,18 @@ export default async function PanelLayout({ children }: { children: React.ReactN
               </span>
             ) : null}
           </Link>
+          <Link href="/panel/ayuda" className="btn-icono" title="Ayuda y soporte" aria-label="Ayuda y soporte">
+            <LifeBuoy className="size-[18px]" />
+          </Link>
           <TemaToggle />
           <div className="mx-2 hidden h-6 w-px bg-zinc-200 sm:block dark:bg-zinc-800" />
-          <div className="hidden items-center gap-2.5 sm:flex">
+          <Link href="/panel/cuenta" title="Mi cuenta" className="hidden items-center gap-2.5 rounded-xl p-1 pr-2 transition hover:bg-zinc-100 sm:flex dark:hover:bg-white/5">
             <Avatar nombre={perfil.nombre} />
             <div className="hidden leading-tight md:block">
               <div className="text-sm font-medium text-zinc-900 dark:text-white">{perfil.nombre}</div>
               <div className="text-xs text-zinc-500 dark:text-zinc-400">{perfil.rol.nombre}</div>
             </div>
-          </div>
+          </Link>
         </div>
       </header>
 
