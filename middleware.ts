@@ -6,7 +6,8 @@ import {
   aplicaCorteInactividad, COOKIE_ULTIMO_USO, debeRefrescarUltimoUso, leerUltimoUso, MAX_AGE_ULTIMO_USO_S, sesionInactivaVencida,
 } from './lib/domain/sesion';
 
-const PUBLICAS = ['/login', '/campo/login', '/r/', '/manifest.webmanifest', '/sw.js', '/offline'];
+// /api/avisos y /api/whatsapp se autentican solos (secreto compartido / firma de Meta)
+const PUBLICAS = ['/login', '/campo/login', '/r/', '/manifest.webmanifest', '/sw.js', '/offline', '/api/avisos/', '/api/whatsapp/'];
 
 export async function middleware(request: NextRequest) {
   // Subdominio por empresa (limsur.jornix.app): se pasa el código a las páginas en un
@@ -66,6 +67,22 @@ export async function middleware(request: NextRequest) {
     const redir = NextResponse.redirect(destino);
     if (ultimoUso !== null) redir.cookies.delete(COOKIE_ULTIMO_USO);
     return redir;
+  }
+
+  if (user && !esPublica) {
+    // Doble factor: con un factor verificado, la sesión tiene que haber ingresado el código.
+    // (La base tampoco muestra datos en aal1: esto sólo lleva a la pantalla correcta.)
+    const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (aal && aal.nextLevel === 'aal2' && aal.currentLevel !== 'aal2') {
+      if (path.startsWith('/api/')) return NextResponse.json({ error: 'Falta el código de doble factor' }, { status: 401 });
+      const destino = request.nextUrl.clone();
+      destino.pathname = '/login/verificar';
+      destino.search = '';
+      destino.searchParams.set('next', path);
+      const redir = NextResponse.redirect(destino);
+      response.cookies.getAll().forEach((c) => redir.cookies.set(c));
+      return redir;
+    }
   }
 
   if (!user) {

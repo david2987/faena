@@ -40,25 +40,36 @@ export async function ingresarEmail(_: Resultado<unknown> | null, fd: FormData):
   const claveMail = `mail:${email}`;
   if (await accesoBloqueado([{ clave: claveMail, max: 8 }, { clave: `ip:${ip}`, max: 30 }])) return { ok: false, error: MENSAJE_BLOQUEO };
   const supabase = await createClient();
-  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) {
     await registrarFallo([claveMail, `ip:${ip}`]);
     return { ok: false, error: 'Email o contraseña incorrectos' };
   }
   await limpiarFallos(claveMail);
+  // Doble factor activo: falta el código (hasta entonces la base no muestra nada)
+  if (data.user?.factors?.some((f) => f.status === 'verified')) {
+    const next = destinoSeguro(fd.get('next'));
+    redirect(`/login/verificar${next ? `?next=${encodeURIComponent(next)}` : ''}`);
+  }
+  return entrarConSesion(fd.get('next'));
+}
+
+/** Tras la contraseña (y el código, si hay doble factor): a dónde va según quién es. */
+async function entrarConSesion(nextCrudo: FormDataEntryValue | null): Promise<Resultado<unknown>> {
+  const supabase = await createClient();
   const perfil = await getPerfil();
   if (!perfil) {
     // Administración de la plataforma: no pertenece a ninguna empresa
     const { data: esAdmin } = await supabase.rpc('es_plataforma_admin');
     if (esAdmin) {
-      const next = destinoSeguro(fd.get('next'));
+      const next = destinoSeguro(nextCrudo);
       redirect(next?.startsWith('/admin') ? next : '/admin');
     }
     const suspendida = await empresaSuspendida();
     await supabase.auth.signOut();
     return { ok: false, error: suspendida ? mensajeSuspendida(suspendida) : 'El usuario no tiene acceso activo a ninguna empresa' };
   }
-  redirect(destinoSeguro(fd.get('next')) ?? destinoPorSuperficie(perfil.rol.superficie));
+  redirect(destinoSeguro(nextCrudo) ?? destinoPorSuperficie(perfil.rol.superficie));
 }
 
 export async function ingresarCampo(_: Resultado<unknown> | null, fd: FormData): Promise<Resultado<unknown>> {
@@ -127,4 +138,30 @@ export async function salir() {
   const supabase = await createClient();
   await supabase.auth.signOut();
   redirect('/');
+}
+
+const esquemaCodigo = z.object({
+  codigo: z.string({ error: 'Ingresá el código de 6 dígitos' }).transform((v) => v.replace(/\s/g, ''))
+    .pipe(z.string().regex(/^\d{6}$/, { error: 'El código tiene 6 dígitos' })),
+});
+
+/** Segundo paso del ingreso: código de la app de autenticación (TOTP). */
+export async function verificarSegundoFactor(_: Resultado<unknown> | null, fd: FormData): Promise<Resultado<unknown>> {
+  const p = leer(esquemaCodigo, fd);
+  if (!p.ok) return p;
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect('/login');
+  const clave = `mfa:${user.id}`;
+  if (await accesoBloqueado([{ clave, max: 6 }])) return { ok: false, error: MENSAJE_BLOQUEO };
+  const { data: factores } = await supabase.auth.mfa.listFactors();
+  const totp = factores?.totp?.find((f) => f.status === 'verified');
+  if (!totp) return entrarConSesion(fd.get('next'));
+  const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: totp.id, code: p.data.codigo });
+  if (error) {
+    await registrarFallo([clave]);
+    return { ok: false, error: 'Código incorrecto o vencido. Revisá que la hora del celular esté bien.' };
+  }
+  await limpiarFallos(clave);
+  return entrarConSesion(fd.get('next'));
 }

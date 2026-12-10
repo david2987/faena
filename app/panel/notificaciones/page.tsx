@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { revalidatePath } from 'next/cache';
 import { Encabezado, Vacio } from '@/components/ui';
-import { requirePerfil } from '@/lib/auth';
+import { exigirDobleFactor, requirePerfil } from '@/lib/auth';
 import { esRutaInterna, fechaHora } from '@/lib/formato';
 import { createClient } from '@/lib/supabase/server';
 
@@ -14,6 +14,7 @@ async function marcarLeidas() {
 
 export default async function Notificaciones() {
   const perfil = await requirePerfil('panel');
+  exigirDobleFactor(perfil);
   const supabase = await createClient();
   const { data } = await supabase.from('notificaciones').select('*').order('created_at', { ascending: false }).limit(100);
   return (

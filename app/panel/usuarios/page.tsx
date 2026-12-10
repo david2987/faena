@@ -4,7 +4,7 @@ import { requirePermiso } from '@/lib/auth';
 import { q } from '@/lib/consultas';
 import { MODULOS, NOMBRE_MODULO, PERMISOS, permisosPorModulo } from '@/lib/domain/permisos';
 import { createClient } from '@/lib/supabase/server';
-import { actualizarUsuario, crearRol, crearUsuarioOficina, guardarPermisosRol } from './actions';
+import { actualizarUsuario, quitarDobleFactor, crearRol, crearUsuarioOficina, guardarPermisosRol } from './actions';
 
 export const metadata = { title: 'Usuarios y roles' };
 
@@ -13,11 +13,13 @@ export default async function Usuarios({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const vista = q(sp, 'vista') ?? 'usuarios';
   const supabase = await createClient();
-  const [{ data: usuarios }, { data: roles }, { data: zonas }] = await Promise.all([
+  const [{ data: usuarios }, { data: roles }, { data: zonas }, { data: con2fa }] = await Promise.all([
     supabase.from('perfiles').select('*, roles(id, nombre, superficie, alcance), perfil_zonas(zona_id)').order('nombre'),
     supabase.from('roles').select('*, rol_permisos(permiso)').order('superficie').order('nombre'),
     supabase.from('zonas').select('id, nombre').order('nombre'),
+    supabase.rpc('usuarios_con_2fa'),
   ]);
+  const tiene2fa = new Set(((con2fa ?? []) as { perfil_id: string }[]).map((x) => x.perfil_id));
   const porModulo = permisosPorModulo();
   return (
     <div>
@@ -32,7 +34,15 @@ export default async function Usuarios({ searchParams }: { searchParams: Promise
               const rol = u.roles as any; const zs = new Set((u.perfil_zonas ?? []).map((z: { zona_id: string }) => z.zona_id));
               return (
                 <tr key={u.id} className={u.activo ? '' : 'opacity-50'}>
-                  <td><div className="font-medium">{u.nombre}</div><div className="muted text-xs">{u.email?.endsWith('@campo.jornix.app') ? `celular ${u.telefono}` : u.email}</div><Badge tono={rol?.superficie === 'campo' ? 'azul' : rol?.superficie === 'portal' ? 'violeta' : 'gris'}>{rol?.superficie}</Badge></td>
+                  <td><div className="font-medium">{u.nombre}</div><div className="muted text-xs">{u.email?.endsWith('@campo.jornix.app') ? `celular ${u.telefono}` : u.email}</div><Badge tono={rol?.superficie === 'campo' ? 'azul' : rol?.superficie === 'portal' ? 'violeta' : 'gris'}>{rol?.superficie}</Badge>
+                    {tiene2fa.has(u.id) && (
+                      <span className="ml-1 inline-flex items-center gap-1">
+                        <Badge tono="verde">doble factor</Badge>
+                        <FormAccion accion={quitarDobleFactor} boton="Quitar" botonClase="enlace text-xs" className="inline" confirmar={`¿Quitar el doble factor de ${u.nombre}? Usalo sólo si perdió el celular.`}>
+                          <input type="hidden" name="id" value={u.id} />
+                        </FormAccion>
+                      </span>
+                    )}</td>
                   <td>
                     <FormAccion accion={actualizarUsuario} className="flex flex-wrap items-center gap-2" boton="Guardar" botonClase="btn-secundario btn-chico">
                       <input type="hidden" name="id" value={u.id} />

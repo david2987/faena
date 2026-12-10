@@ -75,6 +75,20 @@ export async function guardarConfiguracion(_: R | null, fd: FormData): Promise<R
   return { ok: true, mensaje: 'Configuración guardada' };
 }
 
+export async function guardarSeguridadAvisos(_: R | null, fd: FormData): Promise<R> {
+  const perfil = await requirePermiso('configuracion.gestionar');
+  const exigir = fd.get('exigir_2fa') === 'on';
+  if (exigir && !perfil.mfa && perfil.rol.superficie === 'panel') {
+    return { ok: false, error: 'Antes de exigirlo, activá el doble factor en tu propia cuenta (Mi cuenta).' };
+  }
+  const config = { ...perfil.empresa.config, exigir_2fa: exigir, whatsapp_activo: fd.get('whatsapp_activo') === 'on' };
+  const supabase = await createClient();
+  const { error } = await supabase.from('empresas').update({ config }).eq('id', perfil.empresa_id);
+  if (error) return { ok: false, error: errorDe(error) };
+  revalidatePath('/panel', 'layout');
+  return { ok: true, mensaje: 'Guardado' };
+}
+
 export async function agregarZona(_: R | null, fd: FormData): Promise<R> {
   const perfil = await requirePermiso('configuracion.gestionar');
   const p = leer(z.object({ nombre: texto('Nombre obligatorio', 100) }), fd);

@@ -5,7 +5,7 @@ import {
   Trophy, UserCheck, UserX,
 } from 'lucide-react';
 import { Avatar, Aviso, Badge, Encabezado, Estado, Stat, TituloTarjeta, Vacio } from '@/components/ui';
-import { requirePerfil } from '@/lib/auth';
+import { exigirDobleFactor, requirePerfil } from '@/lib/auth';
 import { hoy, nombreEmpleado, rangoDias } from '@/lib/consultas';
 import { sumarDias, fechaLocal } from '@/lib/domain/tz';
 import { hora } from '@/lib/formato';
@@ -16,6 +16,7 @@ export const metadata = { title: 'Dirección' };
 
 export default async function Direccion({ searchParams }: { searchParams: Promise<{ denegado?: string }> }) {
   const perfil = await requirePerfil('panel');
+  exigirDobleFactor(perfil);
   const sp = await searchParams;
   if (!perfil.permisos.has('panel.ver')) {
     return <Aviso>Tu rol no tiene acceso al panel de dirección. Usá el menú para ir a tus secciones.</Aviso>;

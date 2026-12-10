@@ -27,6 +27,15 @@ create function auth.uid() returns uuid language sql stable as
   $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 create function auth.role() returns text language sql stable as
   $$ select current_user::text $$;
+create function auth.jwt() returns jsonb language sql stable as
+  $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
+create type auth.factor_status as enum ('unverified', 'verified');
+create table auth.mfa_factors (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  factor_type text not null default 'totp',
+  status auth.factor_status not null default 'unverified'
+);
 grant usage on schema auth to anon, authenticated, service_role;
 grant select on auth.users to service_role;
 
@@ -89,12 +98,14 @@ export async function crearEmpresa(db: Db, nombre: string, email: string, codigo
  * Ejecuta `fn` como el usuario indicado (rol authenticated, auth.uid() = uid).
  * Siempre vuelve al superusuario, aunque `fn` falle.
  */
-export async function como<T>(db: Db, uid: string, fn: () => Promise<T>): Promise<T> {
-  await db.exec(`select set_config('request.jwt.claim.sub', '${uid}', false); set role authenticated;`);
+export async function como<T>(db: Db, uid: string, fn: () => Promise<T>, aal: 'aal1' | 'aal2' = 'aal1'): Promise<T> {
+  const claims = JSON.stringify({ sub: uid, aal });
+  await db.exec(`select set_config('request.jwt.claim.sub', '${uid}', false);
+    select set_config('request.jwt.claims', '${claims}', false); set role authenticated;`);
   try {
     return await fn();
   } finally {
-    await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false);`);
+    await db.exec(`reset role; select set_config('request.jwt.claim.sub', '', false); select set_config('request.jwt.claims', '', false);`);
   }
 }
 

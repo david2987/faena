@@ -1,5 +1,5 @@
 // Jornix · service worker de la app de campo
-const CACHE = 'jornix-v1';
+const CACHE = 'jornix-v2';
 const SHELL = ['/campo', '/campo/tareas', '/campo/pedidos', '/campo/horas', '/campo/mas', '/offline'];
 
 self.addEventListener('install', (e) => {
@@ -36,4 +36,30 @@ self.addEventListener('fetch', (e) => {
       return res;
     }).catch(() => caches.match(req).then((r) => r || caches.match('/campo') || caches.match('/offline'))));
   }
+});
+
+// Notificaciones push (avisos de la campana). El contenido llega cifrado y lo descifra el navegador.
+self.addEventListener('push', (e) => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { titulo: e.data ? e.data.text() : 'Jornix' }; }
+  e.waitUntil(self.registration.showNotification(d.titulo || 'Jornix', {
+    body: d.cuerpo || '',
+    icon: '/icons/icon.svg',
+    badge: '/icons/icon.svg',
+    tag: d.tag || undefined,
+    data: { enlace: typeof d.enlace === 'string' && d.enlace.startsWith('/') && !d.enlace.startsWith('//') ? d.enlace : '/' },
+  }));
+});
+
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const destino = new URL((e.notification.data && e.notification.data.enlace) || '/', self.location.origin).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((ventanas) => {
+    for (const v of ventanas) {
+      if (new URL(v.url).origin === self.location.origin && 'focus' in v) {
+        return v.navigate(destino).then((w) => (w || v).focus()).catch(() => v.focus());
+      }
+    }
+    return self.clients.openWindow(destino);
+  }));
 });

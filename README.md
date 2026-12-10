@@ -407,6 +407,18 @@ el resumen por sitio. Para ajustarlo se cambian los permisos del rol en Usuarios
 - Configuración por empresa: tolerancia, jornada, franja nocturna, liquidación, ventana de
   cobertura, reglas de fichaje y stock, zonas, feriados, moneda y zona horaria.
 
+### Mi cuenta: doble factor y avisos
+- **Doble factor (TOTP).** Cada usuario de oficina (y de `/admin`) puede sumar un código de
+  una app del celular (Google Authenticator, Authy, 1Password…) además de la contraseña.
+  La Dirección puede exigirlo a todo el personal de oficina (Configuración → Seguridad y
+  avisos) y quitárselo a quien perdió el celular (Usuarios). La app de campo sigue con PIN.
+- **Avisos al celular.** Todo aviso de la campana puede llegar también como notificación
+  push (cada usuario la activa en cada dispositivo) y por WhatsApp (la Dirección lo habilita
+  para la empresa y cada usuario carga su número). «Enviarme un aviso de prueba» recorre el
+  circuito completo.
+- **Ayuda con IA.** El ícono de salvavidas (panel) o «Más → Ayuda y soporte» (campo) abre un
+  asistente que responde cómo usar Jornix según el rol de cada uno. No ve ni cambia datos.
+
 ## 12. Seguridad
 
 *Reglas en la base de datos, no en la buena voluntad.*
@@ -433,6 +445,10 @@ el resumen por sitio. Para ajustarlo se cambian los permisos del rol en Usuarios
   API pública. El ingreso se bloquea 15 minutos tras 5 intentos fallidos por celular, 8 por
   email o 30 por IP.
 - **Archivos validados.** Sólo fotos (JPG, PNG, WEBP, HEIC) y PDF de hasta 10 MB.
+- **Doble factor en la base.** Con un factor verificado, mientras la sesión no ingresó el
+  código (`aal1`) los helpers de seguridad (`auth_empresa_id()`, `tiene_permiso()`,
+  `es_plataforma_admin()`…) devuelven null/false: la contraseña sola no da acceso a ningún
+  dato, ni siquiera usando la API de Supabase directamente (migración 0022).
 - **Cabeceras HTTP**: `X-Frame-Options`, `Content-Security-Policy` (frame-ancestors),
   `Strict-Transport-Security`, `Permissions-Policy` (cámara y GPS sólo propios), `nosniff`.
 
@@ -589,6 +605,32 @@ Todas las tablas de negocio tienen `empresa_id` y RLS. Migraciones en `supabase/
    - Campo: http://localhost:3000/campo
    - Portal: http://localhost:3000/portal
 
+10. Opcional — **avisos por push y WhatsApp** (migración 0021):
+    - `npm run vapid` y copiar las tres variables `VAPID` a `.env.local` / Cloudflare.
+    - Habilitar la extensión `pg_net` (Database → Extensions) y volver a correr el bloque
+      final de `0021_avisos_push_whatsapp.sql` si `pg_cron` se habilitó después.
+    - Generar un secreto (`openssl rand -base64 32`), cargarlo como `AVISOS_SECRETO` en el
+      servidor y en la base:
+      ```sql
+      insert into sistema_parametros (clave, valor) values
+        ('avisos_url', 'https://TU-DOMINIO/api/avisos/despachar'),
+        ('avisos_secreto', 'EL-MISMO-SECRETO');
+      ```
+    - **WhatsApp Cloud API:** en Meta Business crear una app con el producto WhatsApp,
+      verificar el número y generar un token permanente de un usuario del sistema
+      (`WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID`, `WHATSAPP_WABA_ID`). Crear la plantilla
+      **`aviso_jornix`** (categoría *Utilidad*, idioma *es_AR*) con el cuerpo
+      `{{1}}: {{2}}. {{3}}` (empresa, título y detalle con enlace) y esperar la aprobación.
+      Webhook: URL `https://TU-DOMINIO/api/whatsapp/webhook`, token `WHATSAPP_VERIFY_TOKEN`,
+      campo `messages`; `WHATSAPP_APP_SECRET` es el secreto de la app (Configuración básica).
+    - Verificar todo en **`/admin/canales`**: chequea contra Meta el token, el número y la
+      plantilla, el circuito base → app, y permite mandar un WhatsApp de prueba.
+11. Opcional — **asistente de soporte con IA**: cargar `ANTHROPIC_API_KEY` (de
+    platform.claude.com). Usa Claude Opus 5.5 con esfuerzo bajo y caché del prompt; cupo de 20
+    consultas por hora por usuario y 300 por día por empresa (migración 0023). La
+    documentación que lee sale de las secciones de producto de este README y de
+    `docs/AYUDA.md`: al cambiarlas, correr `npm run soporte:conocimiento`.
+
 ### Scripts
 
 | Script | Qué hace |
@@ -601,6 +643,8 @@ Todas las tablas de negocio tienen `empresa_id` y RLS. Migraciones en `supabase/
 | `npm run bootstrap` | Crea empresa + usuario Dirección con la service role key |
 | `npm run plataforma:admin` | Da acceso al backoffice `/admin` (empresas, planes, pagos y suspensión) |
 | `npm run sql:unico` | Regenera `supabase/instalar_todo.sql` (migraciones + alta + demo en un solo script) |
+| `npm run vapid` | Genera el par de claves VAPID de las notificaciones push |
+| `npm run soporte:conocimiento` | Regenera la documentación que usa el asistente de IA |
 
 ## 17. Tests
 
@@ -646,7 +690,7 @@ Variables de entorno en el Worker (`wrangler secret put`). Las tareas programada
 
 Ampliaciones sugeridas en el dossier:
 
-- Avisos por WhatsApp o push de faltas y reclamos.
+- ~~Avisos por WhatsApp o push de faltas y reclamos.~~ Hecho (0021).
 - Informe semanal automático por cliente, por email.
 - Exportación con el formato exacto del liquidador de sueldos.
 - Portal de cliente con evidencias y calendario.

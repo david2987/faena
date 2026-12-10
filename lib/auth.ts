@@ -37,6 +37,10 @@ export interface ConfigEmpresa {
   pedidos_dias_reparto?: number;
   /** La Dirección ocultó la tarjeta de primeros pasos del panel. */
   onboarding_oculto?: boolean;
+  /** El personal de oficina (superficie panel) debe usar doble factor. */
+  exigir_2fa?: boolean;
+  /** Los usuarios pueden recibir los avisos por WhatsApp (tiene costo por mensaje). */
+  whatsapp_activo?: boolean;
 }
 
 export interface Perfil {
@@ -48,6 +52,8 @@ export interface Perfil {
   cliente_id: string | null;
   rol: { id: string; clave: string; nombre: string; superficie: Superficie; alcance: Alcance };
   permisos: Set<string>;
+  /** Tiene el doble factor activado (TOTP verificado). */
+  mfa: boolean;
   empresa: { id: string; nombre: string; codigo: string; logo_path: string | null; zona_horaria: string; moneda: string; config: ConfigEmpresa };
 }
 
@@ -86,6 +92,7 @@ export const getPerfil = cache(async (): Promise<Perfil | null> => {
     cliente_id: p.cliente_id,
     rol: { id: rol.id, clave: rol.clave, nombre: rol.nombre, superficie: rol.superficie, alcance: rol.alcance },
     permisos: new Set((rol.rol_permisos ?? []).map((x: { permiso: string }) => x.permiso)),
+    mfa: (user.factors ?? []).some((f) => f.status === 'verified'),
     empresa,
   };
 });
@@ -105,8 +112,14 @@ export async function requirePerfil(superficie?: Superficie): Promise<Perfil> {
 /** Guarda de página/acción: exige el permiso (la base lo vuelve a verificar por RLS). */
 export async function requirePermiso(...permisos: Permiso[]): Promise<Perfil> {
   const perfil = await requirePerfil();
+  exigirDobleFactor(perfil);
   if (!permisos.some((p) => perfil.permisos.has(p))) redirect('/panel?denegado=1');
   return perfil;
+}
+
+/** La empresa exige doble factor al personal de oficina: primero tiene que activarlo en Mi cuenta. */
+export function exigirDobleFactor(perfil: Perfil): void {
+  if (perfil.empresa.config.exigir_2fa && perfil.rol.superficie === 'panel' && !perfil.mfa) redirect('/panel/cuenta?exigido=1');
 }
 
 /** Por qué un usuario con sesión no tiene acceso (empresa suspendida), o null. */
